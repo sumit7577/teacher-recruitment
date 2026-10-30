@@ -28,7 +28,10 @@ error waiting for a reconciliation meeting. `amount_rupees` renders it for
 display; nothing computes with that value.
 """
 
+from datetime import timedelta
+
 from django.db import models
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from app.public_id import PublicId
@@ -76,6 +79,29 @@ class Plan(models.Model):
         default=0, help_text="Vacancy postings this buys, for an institution plan.",
     )
 
+    # ── what the three named plans actually buy ─────────────────────────
+    #
+    # The requirement names a ₹99 verification plan, a ₹999 plan worth "up to
+    # 100 interested schools" and an unlimited ₹9,999 plan. These three columns
+    # are those sentences, written down. They are data and not code so the day
+    # the commercial answer changes, it changes in the admin.
+    #
+    # An "interest" is one tap of the heart that OPENS a conversation —
+    # `connect.Interest`. It is counted against the account that sent it,
+    # whichever side of the marketplace that is, and a declined interest still
+    # counts: the allowance pays for the approach, not for its success.
+    grants_interests = models.PositiveIntegerField(
+        default=0, help_text="Interests (connections) this buys. Ignored when unlimited is set.",
+    )
+    unlimited_interests = models.BooleanField(
+        default=False, help_text="No ceiling on connections. The Pro plan.",
+    )
+    # The ₹99 plan. Distinct from staff having checked the documents — this
+    # says the account was paid for, not that anyone verified a certificate.
+    verifies_account = models.BooleanField(
+        default=False, help_text="Marks the account as paid-verified. The ₹99 plan.",
+    )
+
     is_active = models.BooleanField(default=True, db_index=True)
     order = models.PositiveSmallIntegerField(default=0, db_index=True)
     created_at = models.DateTimeField(default=timezone.now)
@@ -93,6 +119,134 @@ class Plan(models.Model):
         managed = True
         db_table = "plan"
         ordering = ("order", "amount_paise")
+
+
+class Entitlement(models.Model):
+    """What one account has bought, collapsed into the state the gates read.
+
+    ## Why this is not computed from `Order`
+
+    "Has this teacher got an active plan" is asked on every interest, every
+    profile view and every CV download. Deriving it each time means walking the
+    order history and the plan behind each row, on the hot path, forever. This
+    is that answer, written once when money arrives.
+
+    ## Why one row per user and not one per purchase
+
+    A second purchase should extend the first, not sit beside it and leave
+    every reader to work out which of three overlapping rows wins. Renewing
+    adds days to `expires_at` and allowance to the counter; the order history
+    stays in `Order`, which is the audit trail and is never rewritten.
+    """
+
+    id = PublicId(prefix="ent")
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="entitlement")
+    # The plan most recently applied. For display — "you are on Advance" — not
+    # for deciding anything, because the numbers below have already absorbed
+    # every plan that was ever applied.
+    plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="entitlements",
+    )
+
+    # Null means "no expiry", which is what a one-off fee buys. It does NOT
+    # mean expired — see `is_active`, where getting this backwards would lock
+    # out every account that paid a one-time fee.
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    account_verified = models.BooleanField(default=False)
+    interest_allowance = models.PositiveIntegerField(default=0)
+    interests_used = models.PositiveIntegerField(default=0)
+    unlimited_interests = models.BooleanField(default=False)
+    vacancy_allowance = models.PositiveIntegerField(default=0)
+    vacancies_used = models.PositiveIntegerField(default=0)
+
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    # ── reading it ──────────────────────────────────────────────────────
+
+    @property
+    def is_active(self) -> bool:
+        return self.expires_at is None or self.expires_at > timezone.now()
+
+    @property
+    def interests_left(self):
+        """How many connections remain. `None` means unlimited — callers must
+        test `is None` before comparing, which is why it is not -1."""
+        if self.unlimited_interests:
+            return None
+        return max(0, self.interest_allowance - self.interests_used)
+
+    def may_open_interest(self) -> tuple[bool, str]:
+        if not self.is_active:
+            return False, "Your plan has expired. Renew it to connect with anyone new."
+        if self.unlimited_interests:
+            return True, ""
+        if self.interests_used >= self.interest_allowance:
+            return False, (
+                f"You have used all {self.interest_allowance} connections on your plan. "
+                "Upgrade to keep going."
+            )
+        return True, ""
+
+    # ── writing it ──────────────────────────────────────────────────────
+
+    def consume_interest(self) -> None:
+        """Count one connection. Never counts against an unlimited plan, so the
+        counter stays meaningful if the account is later downgraded."""
+        if self.unlimited_interests:
+            return
+        type(self).objects.filter(pk=self.pk).update(
+            interests_used=models.F("interests_used") + 1,
+        )
+
+    def refund_interest(self) -> None:
+        """Give one back — a withdrawal within the grace the view allows.
+
+        `Greatest` and not a bare subtraction: the column is unsigned, and an
+        allowance reduced by staff can leave `used` above it, where decrementing
+        twice would underflow rather than stop at zero.
+        """
+        if self.unlimited_interests:
+            return
+        type(self).objects.filter(pk=self.pk).update(
+            interests_used=Greatest(models.F("interests_used") - 1, 0),
+        )
+
+    @classmethod
+    def apply(cls, order) -> "Entitlement":
+        """Grant what a paid order bought. Call once per settled order.
+
+        Additive on purpose: a renewal extends from whichever is later, now or
+        the current expiry, so renewing early does not throw away the days
+        already paid for.
+        """
+        plan = order.plan
+        row, _ = cls.objects.get_or_create(user=order.user)
+
+        if plan.grants_days:
+            base = row.expires_at if (row.expires_at and row.expires_at > timezone.now()) else timezone.now()
+            row.expires_at = base + timedelta(days=plan.grants_days)
+        if plan.unlimited_interests:
+            row.unlimited_interests = True
+        elif plan.grants_interests:
+            row.interest_allowance += plan.grants_interests
+        if plan.grants_vacancies:
+            row.vacancy_allowance += plan.grants_vacancies
+        if plan.verifies_account:
+            row.account_verified = True
+        row.plan = plan
+        row.save()
+        return row
+
+    def __str__(self) -> str:
+        left = "unlimited" if self.unlimited_interests else self.interests_left
+        return f"{self.user.phone} · {self.plan.name if self.plan else 'none'} · {left}"
+
+    class Meta:
+        managed = True
+        db_table = "payment_entitlement"
+        ordering = ("-updated_at",)
 
 
 class Order(models.Model):

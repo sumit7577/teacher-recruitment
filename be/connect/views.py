@@ -32,6 +32,7 @@ from connect.serializer import (
     ThreadReadSerializer,
 )
 from notifications.service import deliver
+from payments import access
 from user.auth import CustomAuthentication, IsSignedIn, IsStaff
 from user.models import User
 
@@ -75,6 +76,15 @@ class InterestCreateView(APIView):
         if not allowed:
             return fail(why, status_code=403)
 
+        # The plan allowance — item 23/24. Deliberately NOT inside `may_open`:
+        # that method is the safety gate and is re-run when the recipient
+        # ACCEPTS, where charging the recipient's allowance for answering would
+        # be plainly wrong. A commercial limit is not a safety check, so it is
+        # asked here, on the one path that opens a new connection.
+        allowed, why = access.may_open_interest(request.user)
+        if not allowed:
+            return fail(why, status_code=402)
+
         existing = Interest.objects.filter(
             sender=request.user, recipient=recipient,
             context=data["context"], context_id=data.get("context_id", ""),
@@ -90,6 +100,13 @@ class InterestCreateView(APIView):
             context=data["context"], context_id=data.get("context_id", ""),
             message=data.get("message", ""),
         )
+        # Counted after the row exists, so a failed create cannot spend an
+        # allowance. The duplicate branch above returns before here, which is
+        # what stops a double-tapped heart costing two connections.
+        row = access.entitlement_of(request.user)
+        if row is not None:
+            row.consume_interest()
+
         deliver(
             [recipient], kind="interest",
             title=f"{request.user.name or 'Someone'} is interested",
@@ -122,9 +139,17 @@ class InterestRespondView(APIView):
         if action == "withdraw":
             if interest.sender_id != me:
                 return fail("That is not yours to withdraw.", status_code=403)
+            # Only an unanswered interest is refunded. Once somebody has read
+            # it and replied, the connection was made and withdrawing it is not
+            # a way to get the allowance back.
+            was_pending = interest.status == Interest.STATUS_PENDING
             interest.status = Interest.STATUS_WITHDRAWN
             interest.responded_at = timezone.now()
             interest.save(update_fields=["status", "responded_at"])
+            if was_pending:
+                row = access.entitlement_of(request.user)
+                if row is not None:
+                    row.refund_interest()
             return ok("Withdrawn.")
 
         if interest.recipient_id != me:

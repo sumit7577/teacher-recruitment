@@ -17,7 +17,7 @@ through chat rather than as a field.
 from rest_framework import serializers
 
 from app import taxonomy
-from student.models import StudentProfile, TuitionRequirement
+from student.models import StudentDocument, StudentProfile, TuitionRequirement
 
 
 class StudentProfileSerializer(serializers.ModelSerializer):
@@ -44,6 +44,7 @@ class StudentSelfSerializer(serializers.ModelSerializer):
     needs_consent = serializers.BooleanField(read_only=True)
     is_contactable = serializers.BooleanField(read_only=True)
     phone = serializers.CharField(source="user.phone", read_only=True)
+    documents = serializers.SerializerMethodField()
 
     class Meta:
         model = StudentProfile
@@ -56,7 +57,17 @@ class StudentSelfSerializer(serializers.ModelSerializer):
             "address", "village", "city", "pincode",
             "state_ref", "district_ref", "block_ref", "latitude", "longitude",
             "is_hidden", "created_at",
+            # Item 21. Read-only here — staff set it, never the family.
+            "verification", "verified_at", "rejection_reason",
+            "documents",
         )
+
+
+    def get_documents(self, obj):
+        """Declared lazily rather than as a nested serializer, because
+        `StudentDocumentReadSerializer` is defined further down this module and
+        a forward reference at class-definition time is a NameError."""
+        return StudentDocumentReadSerializer(obj.documents.all(), many=True).data
 
 
 class StudentCardSerializer(serializers.ModelSerializer):
@@ -200,3 +211,31 @@ class TuitionRequirementCardSerializer(serializers.ModelSerializer):
         whole kilometre — a decimal here is a coordinate by another route."""
         value = getattr(obj, "distance_km", None)
         return round(value) if value is not None else None
+
+
+class StudentDocumentReadSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    verified_by_name = serializers.CharField(source="verified_by.name", read_only=True, default="")
+    file = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StudentDocument
+        fields = (
+            "id", "kind", "kind_label", "title", "file", "status", "status_label",
+            "note", "verified_by_name", "verified_at", "uploaded_at",
+        )
+
+    def get_file(self, obj):
+        return obj.file.url if obj.file else ""
+
+
+class StudentDocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudentDocument
+        fields = ("kind", "title", "file")
+
+    def validate_kind(self, value):
+        if value not in dict(taxonomy.STUDENT_DOCUMENT_CHOICES):
+            raise serializers.ValidationError("Not a document type we accept.")
+        return value

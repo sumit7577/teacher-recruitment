@@ -10,7 +10,7 @@ everything including `internal_note`.
 
 from rest_framework import serializers
 
-from app import taxonomy
+from app import links, taxonomy, uploads
 from teacher.models import TeacherDocument, TeacherExperience, TeacherProfile
 
 
@@ -42,6 +42,40 @@ class TeacherDocumentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Not a document type we accept.")
         return value
 
+    def validate(self, attrs):
+        """The per-kind rules — a marksheet's 2 MB, a signature's image.
+
+        Here and not on the field, because a field validator is handed the file
+        with no idea which kind it was uploaded as, and the limit is a property
+        of the pairing. See `app.taxonomy.document_limit`.
+        """
+        import os
+
+        kind = attrs.get("kind") or getattr(self.instance, "kind", "")
+        upload = attrs.get("file")
+        if upload is None or not kind:
+            return attrs
+
+        limit = taxonomy.document_limit(kind)
+        size = getattr(upload, "size", 0) or 0
+        if size > limit:
+            label = dict(taxonomy.DOCUMENT_CHOICES).get(kind, "That file")
+            raise serializers.ValidationError({
+                "file": (
+                    f"{label} must be {limit // taxonomy.MB} MB or smaller. "
+                    f"Yours is {max(1, size // taxonomy.MB)} MB — try a clearer scan "
+                    f"rather than a photograph."
+                ),
+            })
+
+        if kind in taxonomy.IMAGE_ONLY_DOCUMENTS:
+            extension = os.path.splitext(getattr(upload, "name", "") or "")[1].lower()
+            if extension not in uploads.SIGNATURE_EXTENSIONS:
+                raise serializers.ValidationError({
+                    "file": "Upload this as an image — JPG, PNG or WebP, not a PDF.",
+                })
+        return attrs
+
 
 class TeacherExperienceSerializer(serializers.ModelSerializer):
     class Meta:
@@ -71,10 +105,66 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
     is paying for and it is never a claim a signup form can make.
     """
 
+    youtube_url = serializers.CharField(
+        required=False, allow_blank=True, write_only=True,
+        help_text="Paste any YouTube link. Only the video id is stored.",
+    )
+    # Declared, against the model default, because of a DRF trap that costs a
+    # teacher every search result they would ever have appeared in.
+    #
+    # `BooleanField.get_value` treats an ABSENT key in an HTML form as `False`
+    # rather than "not supplied" — correct for an unchecked checkbox, and the
+    # reason a signup posted as multipart (which is what the app does when it
+    # sends a CV alongside the profile) silently set `is_open_to_work=False`.
+    # The model's `default=True` never ran, because the field was supplied.
+    #
+    # The teacher then does not appear in `SchoolTeacherSearch`, which filters
+    # on exactly this, and nothing anywhere says why. An explicit default is
+    # what makes "absent" mean the model default again.
+    #
+    # The other booleans here are all default-False, so the same trap is
+    # harmless for them; this is the one where False is the wrong answer.
+    is_open_to_work = serializers.BooleanField(required=False, default=True)
+
     class Meta:
         model = TeacherProfile
-        exclude = ("user", "verification", "police_verified", "internal_note")
+        exclude = (
+            "user", "verification", "police_verified", "internal_note",
+            # Written by `teacher.cv_pdf`, never by the teacher. A generated CV
+            # a teacher could POST is a generated CV that proves nothing.
+            "generated_cv", "generated_cv_at",
+            # Its own endpoint — a deferral is an act, like consent, not a
+            # field any form that happens to include it may toggle.
+            "deferred_documents",
+            # Set from `youtube_url` below, so there is one way in and it is
+            # the one that validates.
+            "youtube_video_id",
+        )
         read_only_fields = ("id", "experience_band", "created_at", "updated_at")
+
+    def validate_youtube_url(self, value):
+        text = (value or "").strip()
+        if not text:
+            return ""
+        video_id = links.youtube_id(text)
+        if not video_id:
+            raise serializers.ValidationError(
+                "That does not look like a YouTube link. Copy it from the Share button."
+            )
+        return video_id
+
+    def update(self, instance, validated_data):
+        if "youtube_url" in validated_data:
+            instance.youtube_video_id = validated_data.pop("youtube_url")
+        return super().update(instance, validated_data)
+
+    def create(self, validated_data):
+        video_id = validated_data.pop("youtube_url", "")
+        instance = super().create(validated_data)
+        if video_id:
+            instance.youtube_video_id = video_id
+            instance.save(update_fields=["youtube_video_id", "updated_at"])
+        return instance
 
     def validate_subjects(self, value):
         if not isinstance(value, list):
@@ -112,6 +202,14 @@ class TeacherSelfSerializer(serializers.ModelSerializer):
     documents = TeacherDocumentReadSerializer(many=True, read_only=True)
     experience = TeacherExperienceReadSerializer(many=True, read_only=True)
     cv = serializers.SerializerMethodField()
+    intro_video = serializers.SerializerMethodField()
+    # The id is what is stored; these three are what a client actually renders,
+    # derived here so no frontend has to know YouTube's URL shapes.
+    youtube_url = serializers.SerializerMethodField()
+    youtube_embed_url = serializers.SerializerMethodField()
+    youtube_thumbnail = serializers.SerializerMethodField()
+    generated_cv = serializers.SerializerMethodField()
+    deferred_documents = serializers.ListField(read_only=True)
 
     class Meta:
         model = TeacherProfile
@@ -131,6 +229,9 @@ class TeacherSelfSerializer(serializers.ModelSerializer):
             "latitude", "longitude", "open_to_all_india",
             "open_to_residential", "accommodation_preference", "food_preference",
             "is_hidden",
+            "intro_video", "youtube_video_id", "youtube_url", "youtube_embed_url",
+            "youtube_thumbnail", "generated_cv", "generated_cv_at",
+            "deferred_documents",
             "completeness", "missing_documents", "documents", "experience",
             "created_at",
         )
@@ -140,6 +241,21 @@ class TeacherSelfSerializer(serializers.ModelSerializer):
 
     def get_cv(self, obj):
         return obj.cv.url if obj.cv else ""
+
+    def get_intro_video(self, obj):
+        return obj.intro_video.url if obj.intro_video else ""
+
+    def get_generated_cv(self, obj):
+        return obj.generated_cv.url if obj.generated_cv else ""
+
+    def get_youtube_url(self, obj):
+        return links.watch_url(obj.youtube_video_id)
+
+    def get_youtube_embed_url(self, obj):
+        return links.embed_url(obj.youtube_video_id)
+
+    def get_youtube_thumbnail(self, obj):
+        return links.thumbnail_url(obj.youtube_video_id)
 
 
 class TeacherCardSerializer(serializers.ModelSerializer):
@@ -160,6 +276,12 @@ class TeacherCardSerializer(serializers.ModelSerializer):
     designation_label = serializers.CharField(source="get_designation_display", read_only=True)
     medium_label = serializers.CharField(source="get_medium_display", read_only=True)
     documents_verified = serializers.SerializerMethodField()
+    # The introduction video rides on the card deliberately. It is the teacher
+    # presenting themselves, which is the opposite of contact information —
+    # withholding it would defeat the point of asking them to record one.
+    intro_video = serializers.SerializerMethodField()
+    youtube_embed_url = serializers.SerializerMethodField()
+    youtube_thumbnail = serializers.SerializerMethodField()
 
     class Meta:
         model = TeacherProfile
@@ -181,10 +303,20 @@ class TeacherCardSerializer(serializers.ModelSerializer):
             # decides on an applicant from their qualifications and their
             # district, and none of that decision needs a home address.
             "district_ref", "state_ref",
+            "intro_video", "youtube_embed_url", "youtube_thumbnail",
         )
 
     def get_image(self, obj):
         return obj.user.image.url if obj.user.image else ""
+
+    def get_intro_video(self, obj):
+        return obj.intro_video.url if obj.intro_video else ""
+
+    def get_youtube_embed_url(self, obj):
+        return links.embed_url(obj.youtube_video_id)
+
+    def get_youtube_thumbnail(self, obj):
+        return links.thumbnail_url(obj.youtube_video_id)
 
     def get_documents_verified(self, obj):
         """The ticks on the card — kind → verified. Built from a prefetch when
@@ -194,6 +326,35 @@ class TeacherCardSerializer(serializers.ModelSerializer):
             document.kind: document.status == taxonomy.VERIFICATION_VERIFIED
             for document in obj.documents.all()
         }
+
+
+class TeacherUnlockedSerializer(TeacherCardSerializer):
+    """What a VERIFIED, SUBSCRIBED institution sees — items 11 and 12.
+
+    The card plus the three things the card exists to withhold: the phone, the
+    email, and a link to the generated CV. It is only ever returned after
+    `payments.access.may_see_teacher_contact` has said yes, and the view that
+    returns it writes a `CvDownload` row — the firm's whole business is being
+    the channel, so the one route around it is a route that is logged.
+
+    A subclass of the card and not of the self serializer, on purpose: starting
+    from the teacher's own shape would inherit `internal_note`-adjacent fields
+    and `is_hidden`, and the next person to add a field to that tuple would
+    leak it here without ever reading this file.
+    """
+
+    phone = serializers.CharField(source="user.phone", read_only=True)
+    email = serializers.CharField(source="user.email", read_only=True, default="")
+    experience = TeacherExperienceReadSerializer(many=True, read_only=True)
+    documents = TeacherDocumentReadSerializer(many=True, read_only=True)
+
+    class Meta(TeacherCardSerializer.Meta):
+        fields = TeacherCardSerializer.Meta.fields + (
+            "phone", "email", "experience", "documents",
+            "expected_salary_lpa", "notice_period_days", "available_from",
+            "languages", "preferred_cities", "willing_to_relocate",
+            "pincode", "block_ref",
+        )
 
 
 class TeacherPanelSerializer(TeacherSelfSerializer):

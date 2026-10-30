@@ -1,11 +1,15 @@
 "use client";
 
 import {
+  ArrowDownTrayIcon,
+  ArrowPathIcon,
   ArrowUpTrayIcon,
   CheckCircleIcon,
   ClockIcon,
+  DocumentTextIcon,
   ExclamationCircleIcon,
   TrashIcon,
+  VideoCameraIcon,
 } from "@heroicons/react/24/outline";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -124,6 +128,8 @@ export default function TeacherProfilePage() {
           <EmailCard />
 
           <Documents profile={profile.data} />
+          <IntroVideo profile={profile.data} />
+          <GeneratedCv profile={profile.data} />
           <MatchingFields profile={profile.data} facets={facets.data ?? null} />
           <Experience profile={profile.data} facets={facets.data ?? null} />
         </>
@@ -172,21 +178,35 @@ function Documents({ profile }: { profile: TeacherProfileResp }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["teacher"] }),
   });
 
-  const required = documents.data?.required ?? [];
+  const defer = useMutation({
+    mutationFn: ({ kind: k, on }: { kind: string; on: boolean }) =>
+      ApiController.deferTeacherDocument(k, on),
+    onSuccess: (_data, variables) => {
+      toast.success(
+        variables.on
+          ? "Noted — we will ask you for it later."
+          : "We will remind you about it again.",
+      );
+      queryClient.invalidateQueries({ queryKey: ["teacher"] });
+    },
+    onError: (error: unknown) =>
+      toast.error(error instanceof Error ? error.message : "That did not save."),
+  });
+
   const held = documents.data?.documents ?? [];
-  const kinds = [
-    ...required,
-    { kind: "bed", label: "B.Ed certificate" },
-    { kind: "ctet", label: "CTET / TET scorecard" },
-    { kind: "net", label: "NET / SET certificate" },
-    { kind: "phd", label: "PhD certificate" },
-    { kind: "rci", label: "RCI registration" },
-    { kind: "experience", label: "Experience letter" },
-    { kind: "photo", label: "Photograph" },
-    { kind: "other", label: "Something else" },
-    // The required list already contains some of these; de-duplicated by kind so
-    // the dropdown never lists "CV / Resume" twice.
-  ].filter((entry, index, all) => all.findIndex((e) => e.kind === entry.kind) === index);
+  const deferred = documents.data?.deferred ?? [];
+  // The kinds, their size limits and which file types each accepts all come
+  // from the server. They used to be written out here, which was fine while
+  // every document shared one 10 MB limit — a marksheet's 2 MB and a
+  // signature's images-only would now be two places to keep in step.
+  const kinds = documents.data?.kinds ?? [];
+  const selected = kinds.find((entry) => entry.kind === kind);
+  const heldKinds = new Set(held.map((d) => d.kind));
+  // What we are still waiting for and the teacher has not already said they
+  // will send later — the only things worth offering a "choose later" on.
+  const outstanding = kinds.filter(
+    (entry) => entry.required && !heldKinds.has(entry.kind) && !deferred.includes(entry.kind),
+  );
 
   return (
     <Column ref={section} className="card gap-4 p-4 sm:p-5">
@@ -220,7 +240,7 @@ function Documents({ profile }: { profile: TeacherProfileResp }) {
         <input
           ref={fileInput}
           type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.webp"
+          accept={selected?.accept ?? ".pdf,.jpg,.jpeg,.png,.webp"}
           className="hidden"
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -245,8 +265,61 @@ function Documents({ profile }: { profile: TeacherProfileResp }) {
         </button>
       </Row>
       <p className="-mt-2 text-xs text-ink-3">
-        PDF or a clear photo, up to 10 MB. Uploading the same kind again replaces it.
+        {selected?.accept.includes(".pdf") === false
+          ? `An image — JPG, PNG or WebP — up to ${selected.max_label}.`
+          : `PDF or a clear photo, up to ${selected?.max_label ?? "10 MB"}.`}{" "}
+        Uploading the same kind again replaces it.
       </p>
+
+      {outstanding.length ? (
+        <Column className="gap-2 rounded-xl border border-dashed border-line p-3.5">
+          <span className="text-sm font-semibold text-ink-1">
+            Have not got one of these to hand?
+          </span>
+          <p className="text-xs text-ink-2">
+            Tell us and we will stop asking. You can add it whenever it turns up —
+            your profile stays live either way.
+          </p>
+          <Row className="flex-wrap gap-2">
+            {outstanding.map((entry) => (
+              <button
+                key={entry.kind}
+                type="button"
+                disabled={defer.isPending}
+                onClick={() => defer.mutate({ kind: entry.kind, on: true })}
+                className="btn btn-ghost border border-line text-xs"
+              >
+                <ClockIcon aria-hidden className="h-3.5 w-3.5" />
+                {entry.label} — choose later
+              </button>
+            ))}
+          </Row>
+        </Column>
+      ) : null}
+
+      {deferred.length ? (
+        <Column className="gap-2 rounded-xl bg-soft p-3.5">
+          <span className="text-sm font-semibold text-ink-1">You will send these later</span>
+          <Row className="flex-wrap gap-2">
+            {deferred.map((entry) => {
+              const label = kinds.find((k) => k.kind === entry)?.label ?? entry;
+              return (
+                <button
+                  key={entry}
+                  type="button"
+                  disabled={defer.isPending}
+                  onClick={() => defer.mutate({ kind: entry, on: false })}
+                  className="btn btn-ghost border border-line text-xs"
+                  title="Start reminding me about this again"
+                >
+                  {label}
+                  <span aria-hidden className="text-ink-3">· undo</span>
+                </button>
+              );
+            })}
+          </Row>
+        </Column>
+      ) : null}
 
       {held.length ? (
         <Column className="gap-2">
@@ -778,6 +851,194 @@ function Experience({
       ) : (
         <p className="text-sm text-ink-3">Nothing added yet.</p>
       )}
+    </Column>
+  );
+}
+
+
+/* ── introducing yourself ─────────────────────────────────────────────────── */
+
+/**
+ * Items 8 and 9. Two routes to the same end, because teachers arrive with one
+ * or the other: a clip from their phone, or a link to the demo lesson already
+ * on their channel. Both are optional and both are shown to a school on the
+ * applicant card — this is the teacher presenting themselves, which is the
+ * opposite of the contact information the card withholds.
+ */
+function IntroVideo({ profile }: { profile: TeacherProfileResp }) {
+  const [link, setLink] = useState(profile.youtube_url ?? "");
+  const fileInput = useRef<HTMLInputElement | null>(null);
+
+  const save = useMutation({
+    mutationFn: (body: Record<string, unknown> | FormData) =>
+      ApiController.updateTeacherProfile(body),
+    onSuccess: () => {
+      toast.success("Saved.");
+      queryClient.invalidateQueries({ queryKey: ["teacher"] });
+    },
+    onError: (error: unknown) => {
+      if (error instanceof ClientError && error.errors) {
+        toast.error(Object.values(error.errors)[0] ?? error.message);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "That did not save.");
+    },
+  });
+
+  return (
+    <Column className="card gap-4 p-4 sm:p-5">
+      <Column className="gap-1">
+        <h2 className="font-display text-base font-bold text-ink-1">Introduce yourself</h2>
+        <p className="text-sm text-ink-2">
+          Optional, and the fastest way to stand out. A principal choosing between
+          four similar CVs will watch a minute of you teaching.
+        </p>
+      </Column>
+
+      {profile.youtube_embed_url ? (
+        <div className="overflow-hidden rounded-xl border border-line">
+          <iframe
+            src={profile.youtube_embed_url}
+            title="Your introduction video"
+            allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture"
+            allowFullScreen
+            className="aspect-video w-full"
+          />
+        </div>
+      ) : profile.intro_video ? (
+        <video
+          src={profile.intro_video}
+          controls
+          preload="metadata"
+          className="aspect-video w-full rounded-xl border border-line bg-ink-1"
+        />
+      ) : null}
+
+      <Column className="gap-1.5">
+        <label htmlFor="youtube" className="label">A YouTube link</label>
+        <Row className="flex-col gap-2 sm:flex-row">
+          <input
+            id="youtube"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            placeholder="https://youtu.be/…"
+            className="field flex-1"
+          />
+          <button
+            type="button"
+            disabled={save.isPending}
+            onClick={() => save.mutate({ youtube_url: link })}
+            className="btn btn-accent"
+          >
+            {save.isPending ? "Saving…" : link.trim() ? "Save link" : "Remove link"}
+          </button>
+        </Row>
+        <p className="text-xs text-ink-3">
+          Copy it from the Share button. A Shorts or youtu.be link works too.
+        </p>
+      </Column>
+
+      <Row className="flex-wrap items-center gap-3 border-t border-line pt-4">
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".mp4,.mov,.webm,.m4v"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const form = new FormData();
+            form.set("intro_video", file);
+            save.mutate(form);
+            event.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => fileInput.current?.click()}
+          disabled={save.isPending}
+          className="btn btn-ghost border border-line"
+        >
+          <VideoCameraIcon aria-hidden className="h-4 w-4" />
+          {profile.intro_video ? "Replace the clip" : "Upload a clip instead"}
+        </button>
+        <span className="text-xs text-ink-3">MP4, MOV or WebM, up to 50 MB.</span>
+      </Row>
+    </Column>
+  );
+}
+
+/* ── the CV we build for you ──────────────────────────────────────────────── */
+
+/**
+ * Item 7. The teacher has already answered everything a CV asks; this renders
+ * those answers rather than asking them to upload a Word file from 2019 with a
+ * different phone number on it. Their own upload still wins where it exists.
+ */
+function GeneratedCv({ profile }: { profile: TeacherProfileResp }) {
+  const [working, setWorking] = useState(false);
+
+  const download = async () => {
+    setWorking(true);
+    try {
+      const blob = await ApiController.downloadTeacherCv();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${(profile.name || "teacher").replace(/\s+/g, "-").toLowerCase()}-cv.pdf`;
+      anchor.click();
+      // Revoked on the next tick — revoking synchronously races the click in
+      // Safari and downloads a zero-byte file.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error("That CV could not be built. Try again in a moment.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const rebuild = useMutation({
+    mutationFn: () => ApiController.rebuildTeacherCv(),
+    onSuccess: () => {
+      toast.success("Rebuilt from your profile as it stands now.");
+      queryClient.invalidateQueries({ queryKey: ["teacher"] });
+    },
+    onError: () => toast.error("That did not rebuild."),
+  });
+
+  return (
+    <Column className="card gap-4 p-4 sm:p-5">
+      <Row className="flex-wrap items-start justify-between gap-3">
+        <Column className="gap-1">
+          <h2 className="font-display text-base font-bold text-ink-1">Your CV</h2>
+          <p className="text-sm text-ink-2">
+            Built from this profile, with the documents we have verified listed on it.
+            It updates whenever you edit anything above.
+          </p>
+        </Column>
+        <DocumentTextIcon aria-hidden className="h-8 w-8 shrink-0 text-ink-3" />
+      </Row>
+
+      <Row className="flex-wrap gap-2">
+        <button type="button" onClick={download} disabled={working} className="btn btn-accent">
+          <ArrowDownTrayIcon aria-hidden className="h-4 w-4" />
+          {working ? "Preparing…" : "Download my CV"}
+        </button>
+        <button
+          type="button"
+          onClick={() => rebuild.mutate()}
+          disabled={rebuild.isPending}
+          className="btn btn-ghost border border-line"
+        >
+          <ArrowPathIcon aria-hidden className="h-4 w-4" />
+          {rebuild.isPending ? "Rebuilding…" : "Rebuild it"}
+        </button>
+      </Row>
+
+      <p className="text-xs text-ink-3">
+        Add a signature in your documents above and it will be printed at the foot of
+        the page.
+      </p>
     </Column>
   );
 }

@@ -232,3 +232,68 @@ class School(models.Model):
         managed = True
         db_table = "school"
         ordering = ("-created_at",)
+
+
+class SchoolDocument(models.Model):
+    """One paper an institution submitted, and who checked it.
+
+    Item 13 of the additional requirements: "school ID, bonafide certificate or
+    other applicable supporting documents". Before this there was exactly one
+    slot — `School.affiliation_certificate` — and an institution with a
+    registration certificate, a PAN card and a photograph of its gate had
+    nowhere to put two of the three.
+
+    `affiliation_certificate` deliberately stays where it is. It is the single
+    document `Vacancy.publish()` reads, and turning that into "any one of a
+    list" would change which institutions can post, silently, as a side effect
+    of adding an upload form. New papers land here; that one rule is untouched.
+
+    The shape mirrors `teacher.TeacherDocument` on purpose — same statuses, same
+    `mark()`, same audit columns — so the panel reviews both with one piece of
+    UI and a staff member learns one workflow.
+    """
+
+    id = PublicId(prefix="sdoc")
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name="documents")
+    kind = models.CharField(max_length=24, choices=taxonomy.SCHOOL_DOCUMENT_CHOICES, db_index=True)
+    title = models.CharField(max_length=160, blank=True, default="")
+    file = models.FileField(
+        upload_to=upload_to("school", "documents"), validators=[validate_document], max_length=500,
+    )
+
+    status = models.CharField(
+        max_length=12, choices=taxonomy.VERIFICATION_CHOICES,
+        default=taxonomy.VERIFICATION_PENDING, db_index=True,
+    )
+    verified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="school_documents_verified",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+    uploaded_at = models.DateTimeField(default=timezone.now)
+
+    def mark(self, status: str, by=None, note: str = "") -> None:
+        self.status = status
+        self.note = note[:300]
+        self.verified_by = by
+        self.verified_at = timezone.now() if status != taxonomy.VERIFICATION_PENDING else None
+        self.save(update_fields=["status", "note", "verified_by", "verified_at"])
+
+    def __str__(self) -> str:
+        return f"{self.school.name} — {self.get_kind_display()}"
+
+    class Meta:
+        managed = True
+        db_table = "school_document"
+        ordering = ("kind", "-uploaded_at")
+        constraints = [
+            # One live document per kind, "other" exempted — the same rule the
+            # teacher locker uses, so a re-upload replaces rather than piles up
+            # and staff never have to guess which of three PAN cards is current.
+            models.UniqueConstraint(
+                fields=["school", "kind"],
+                condition=~models.Q(kind="other"),
+                name="uq_school_document_kind",
+            ),
+        ]

@@ -10,4 +10,6 @@ from teacher import school_views
 
 urlpatterns = [
     path("", school_views.SchoolTeacherSearch.as_view(), name="school-teacher-search"),
+    path("<pid:pk>/", school_views.SchoolTeacherDetail.as_view(), name="school-teacher-detail"),
+    path("<pid:pk>/cv/", school_views.SchoolTeacherCV.as_view(), name="school-teacher-cv"),
 ]

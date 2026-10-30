@@ -119,7 +119,9 @@ def experience_band(years) -> str:
 DOCUMENT_CHOICES = (
     ("cv", "CV / Resume"),
     ("photo", "Photograph"),
+    ("signature", "Signature"),
     ("id_proof", "ID proof"),
+    ("marksheet", "Marksheet"),
     ("graduation", "Graduation certificate"),
     ("post_graduation", "Post-graduation certificate"),
     ("bed", "B.Ed certificate"),
@@ -137,6 +139,69 @@ DOCUMENT_CHOICES = (
 # The ones an application is not considered complete without. The rest are
 # asked for when the post needs them.
 REQUIRED_DOCUMENTS = ("cv", "id_proof", "graduation")
+
+# ── Per-document rules ──────────────────────────────────────────────────────
+#
+# A certificate and a signature are not the same kind of file, and one global
+# ceiling cannot say so. `MAX_UPLOAD_BYTES` stays the outer wall every upload
+# must clear; these are the tighter walls for the kinds that earned one.
+#
+# Enforced in the serializer rather than by a field validator, because a
+# validator is handed the file alone and the limit depends on the `kind`
+# alongside it. See `teacher.serializer.TeacherDocumentSerializer.validate`.
+MB = 1024 * 1024
+
+DOCUMENT_MAX_BYTES = {
+    # The requirement names 2 MB for a marksheet, and a marksheet is a scan of
+    # one page — anything larger is a photograph nobody compressed.
+    "marksheet": 2 * MB,
+    # A signature is a crop of a few hundred pixels.
+    "signature": 1 * MB,
+    "photo": 2 * MB,
+}
+
+# Kinds that must be a picture, not a PDF. A signature is stamped onto a
+# generated document, so it has to be an image the renderer can place.
+IMAGE_ONLY_DOCUMENTS = frozenset({"signature", "photo"})
+
+
+def document_limit(kind: str) -> int:
+    """Bytes allowed for one document kind. Falls back to the global ceiling."""
+    from django.conf import settings
+
+    ceiling = getattr(settings, "MAX_UPLOAD_BYTES", 10 * MB)
+    return min(DOCUMENT_MAX_BYTES.get(kind, ceiling), ceiling)
+
+
+# ── The institution's own papers ────────────────────────────────────────────
+#
+# Item 13 of the additional requirements: "school ID, bonafide certificate or
+# other applicable supporting documents". The affiliation certificate already
+# on `School` stays where it is — it is the one document that gates a vacancy
+# going live, and moving it would change that rule by accident.
+SCHOOL_DOCUMENT_CHOICES = (
+    ("school_id", "School ID"),
+    ("bonafide", "Bonafide certificate"),
+    ("affiliation", "Affiliation certificate"),
+    ("registration", "Registration / society certificate"),
+    ("pan", "PAN card"),
+    ("gst", "GST certificate"),
+    ("premises", "Photograph of the premises"),
+    ("other", "Other"),
+)
+
+# ── The family's papers ─────────────────────────────────────────────────────
+#
+# Items 16–19. A student uploads far less than a teacher and none of it is a
+# qualification — it is proof that the child is who the parent says they are.
+STUDENT_DOCUMENT_CHOICES = (
+    ("school_id", "School ID"),
+    ("fee_receipt", "School fee receipt"),
+    ("bonafide", "Bonafide certificate"),
+    ("report_card", "Report card"),
+    ("other", "Other"),
+)
+
 
 VERIFICATION_PENDING = "pending"
 VERIFICATION_VERIFIED = "verified"

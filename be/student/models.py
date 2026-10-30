@@ -37,6 +37,7 @@ from django.utils import timezone
 
 from app import taxonomy
 from app.public_id import PublicId
+from app.uploads import upload_to, validate_document
 from location.models import NearbyQuerySet
 from user.models import User
 
@@ -148,6 +149,27 @@ class StudentProfile(models.Model):
 
     is_hidden = models.BooleanField(default=False, db_index=True)
     internal_note = models.TextField(blank=True, default="")
+
+    # ── verification ────────────────────────────────────────────────────
+    #
+    # Item 21. Staff check the school ID and the bonafide certificate against
+    # the name and class on the profile, and record the answer here.
+    #
+    # Kept strictly apart from `guardian_consent_at`. Consent is the law and
+    # decides whether a minor is contactable AT ALL; verification is a quality
+    # badge a teacher reads when choosing between two enquiries. Collapsing
+    # them would mean an unverified minor becoming contactable the moment a
+    # staff member clicked a tick, which is the wrong rule in the wrong place.
+    verification = models.CharField(
+        max_length=12, choices=taxonomy.VERIFICATION_CHOICES,
+        default=taxonomy.VERIFICATION_PENDING, db_index=True,
+    )
+    verified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="students_verified",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.CharField(max_length=300, blank=True, default="")
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -346,3 +368,65 @@ class TuitionRequirement(models.Model):
         db_table = "tuition_requirement"
         ordering = ("-created_at",)
         indexes = [models.Index(fields=["status", "klass"])]
+
+
+class StudentDocument(models.Model):
+    """What a family submitted to prove the child is who they say.
+
+    Items 16–19: school ID, fee receipt, bonafide certificate, report card.
+    The same shape as `teacher.TeacherDocument` and `school.SchoolDocument` —
+    same statuses, same `mark()`, same audit columns — because the panel
+    reviews all three with one screen and a staff member should learn the
+    workflow once.
+
+    What is deliberately NOT here is a qualification. A student uploads proof
+    of enrolment, not credentials, and the kinds in
+    `taxonomy.STUDENT_DOCUMENT_CHOICES` are short for that reason.
+    """
+
+    id = PublicId(prefix="stdoc")
+    student = models.ForeignKey(
+        StudentProfile, on_delete=models.CASCADE, related_name="documents",
+    )
+    kind = models.CharField(
+        max_length=24, choices=taxonomy.STUDENT_DOCUMENT_CHOICES, db_index=True,
+    )
+    title = models.CharField(max_length=160, blank=True, default="")
+    file = models.FileField(
+        upload_to=upload_to("student", "documents"), validators=[validate_document],
+        max_length=500,
+    )
+
+    status = models.CharField(
+        max_length=12, choices=taxonomy.VERIFICATION_CHOICES,
+        default=taxonomy.VERIFICATION_PENDING, db_index=True,
+    )
+    verified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="student_documents_verified",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+    uploaded_at = models.DateTimeField(default=timezone.now)
+
+    def mark(self, status: str, by=None, note: str = "") -> None:
+        self.status = status
+        self.note = note[:300]
+        self.verified_by = by
+        self.verified_at = timezone.now() if status != taxonomy.VERIFICATION_PENDING else None
+        self.save(update_fields=["status", "note", "verified_by", "verified_at"])
+
+    def __str__(self) -> str:
+        return f"{self.student.student_name} — {self.get_kind_display()}"
+
+    class Meta:
+        managed = True
+        db_table = "student_document"
+        ordering = ("kind", "-uploaded_at")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "kind"],
+                condition=~models.Q(kind="other"),
+                name="uq_student_document_kind",
+            ),
+        ]

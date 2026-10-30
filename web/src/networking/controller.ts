@@ -23,7 +23,13 @@ import type {
   SiteSettings,
   PasswordReset,
   StaffMember,
+  DocumentKind,
+  PlanState,
+  SchoolDocumentResp,
+  StudentDocumentResp,
   TeacherDocumentResp,
+  TeacherDocumentsResp,
+  TeacherUnlockedResp,
   TeacherExperienceResp,
   TeacherPanelResp,
   TeacherProfileResp,
@@ -175,11 +181,27 @@ const updateTeacherProfile = async (
 ): Promise<TeacherProfileResp> =>
   unwrap((await client.patch(`${API_BASE}/v1/teacher/profile/`, body)).data);
 
-const getTeacherDocuments = async (): Promise<{
-  documents: TeacherDocumentResp[];
-  required: { kind: string; label: string }[];
-  missing: string[];
-}> => unwrap((await client.get(`${API_BASE}/v1/teacher/profile/documents/`)).data);
+const getTeacherDocuments = async (): Promise<TeacherDocumentsResp> =>
+  unwrap((await client.get(`${API_BASE}/v1/teacher/profile/documents/`)).data);
+
+/** "I will send this one later." Undone by passing `defer: false`. */
+const deferTeacherDocument = async (
+  kind: string, defer: boolean,
+): Promise<{ deferred_documents: string[]; missing: string[] }> =>
+  unwrap((await client.post(
+    `${API_BASE}/v1/teacher/profile/documents/defer/`, { kind, defer },
+  )).data);
+
+/** Rebuild the generated CV from the profile as it stands now. */
+const rebuildTeacherCv = async (): Promise<{
+  generated_cv: string; generated_cv_at: string | null;
+}> => unwrap((await client.post(`${API_BASE}/v1/teacher/profile/cv/`, {})).data);
+
+/** The generated CV as a file. Returned as a Blob rather than a URL so the
+ *  download carries the auth header — the endpoint is gated, and a bare link
+ *  from an <a> would arrive without a token. */
+const downloadTeacherCv = async (): Promise<Blob> =>
+  (await client.get(`${API_BASE}/v1/teacher/profile/cv/`, { responseType: "blob" })).data;
 
 const uploadTeacherDocument = async (form: FormData): Promise<TeacherDocumentResp> =>
   unwrap((await client.post(`${API_BASE}/v1/teacher/profile/documents/`, form)).data);
@@ -202,6 +224,55 @@ const updateTeacherExperience = async (
 const deleteTeacherExperience = async (id: string): Promise<void> => {
   await client.delete(`${API_BASE}/v1/teacher/profile/experience/${id}/`);
 };
+
+// ── the institution's own papers (item 13) ─────────────────────────────────
+
+const getSchoolDocuments = async (): Promise<{
+  documents: SchoolDocumentResp[];
+  kinds: { kind: string; label: string }[];
+}> => unwrap((await client.get(`${API_BASE}/v1/school/documents/`)).data);
+
+const uploadSchoolDocument = async (form: FormData): Promise<SchoolDocumentResp> =>
+  unwrap((await client.post(`${API_BASE}/v1/school/documents/`, form)).data);
+
+const deleteSchoolDocument = async (id: string): Promise<void> => {
+  await client.delete(`${API_BASE}/v1/school/documents/${id}/`);
+};
+
+/** Search the teachers an institution may see. Hidden profiles and teachers
+ *  not open to work never appear — that floor is enforced server-side. */
+const searchSchoolTeachers = async (params: Params = {}): Promise<Paginated<TeacherCard>> =>
+  (await client.get(`${API_BASE}/v1/school/teachers/`, { params: clean(params) })).data;
+
+/** One teacher, as much of them as this institution may see. Always 200 for a
+ *  findable teacher — `locked` says whether the contact details came with it. */
+const getSchoolTeacher = async (id: string): Promise<TeacherUnlockedResp> =>
+  unwrap((await client.get(`${API_BASE}/v1/school/teachers/${id}/`)).data);
+
+/** The generated CV. 402 when the institution has not subscribed — the caller
+ *  shows a plan picker on that, not an error. */
+const downloadSchoolTeacherCv = async (id: string): Promise<Blob> =>
+  (await client.get(`${API_BASE}/v1/school/teachers/${id}/cv/`, { responseType: "blob" })).data;
+
+// ── the family's papers (items 16–19) ──────────────────────────────────────
+
+const getStudentDocuments = async (): Promise<{
+  documents: StudentDocumentResp[];
+  kinds: { kind: string; label: string }[];
+  verification: string;
+}> => unwrap((await client.get(`${API_BASE}/v1/student/documents/`)).data);
+
+const uploadStudentDocument = async (form: FormData): Promise<StudentDocumentResp> =>
+  unwrap((await client.post(`${API_BASE}/v1/student/documents/`, form)).data);
+
+const deleteStudentDocument = async (id: string): Promise<void> => {
+  await client.delete(`${API_BASE}/v1/student/documents/${id}/`);
+};
+
+// ── plans and what they unlock (items 22–24, 28) ───────────────────────────
+
+const getMyPlan = async (): Promise<PlanState> =>
+  unwrap((await client.get(`${API_BASE}/v1/pay/me`)).data);
 
 /** Matching by default — "only posts they qualify for". `all: "1"` shows the
  *  whole board, because a teacher who wants to look beyond our match should be
@@ -674,6 +745,11 @@ const ApiController = {
   // teacher
   getTeacherProfile, createTeacherProfile, updateTeacherProfile,
   getTeacherDocuments, uploadTeacherDocument, deleteTeacherDocument,
+  deferTeacherDocument, rebuildTeacherCv, downloadTeacherCv,
+  getSchoolDocuments, uploadSchoolDocument, deleteSchoolDocument,
+  searchSchoolTeachers, getSchoolTeacher, downloadSchoolTeacherCv,
+  getStudentDocuments, uploadStudentDocument, deleteStudentDocument,
+  getMyPlan,
   getTeacherExperience, addTeacherExperience, updateTeacherExperience, deleteTeacherExperience,
   getMatchingVacancies, getTeacherVacancy, apply,
   getMyApplications, getMyApplication, withdrawApplication,

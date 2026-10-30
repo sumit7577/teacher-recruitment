@@ -32,3 +32,12 @@ google-auth==2.38.0
 requests==2.32.3
 
 gunicorn==23.0.0
+
+# The generated CV (teacher/cv_pdf.py). Pure Python, no system libraries — the
+# reason it is here and not WeasyPrint, which needs cairo and pango in the
+# image and turns a 200 MB deploy into a 600 MB one.
+reportlab==4.2.5
+# reportlab pulls chardet, and pip resolves it to a 7.x that `requests` refuses
+# ("doesn't match a supported version" on every single boot). Pinned to the
+# last release both accept, so the logs stay readable.
+chardet==5.2.0

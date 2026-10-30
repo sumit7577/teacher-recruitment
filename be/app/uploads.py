@@ -24,6 +24,10 @@ from django.utils.text import get_valid_filename
 
 DOCUMENT_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".svg"}
+# No `.svg` here even though it is an image: a signature is rendered into a
+# generated CV, and an SVG is a document that can carry script.
+SIGNATURE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".m4v"}
 
 
 def _clean(filename: str, max_length: int = 60) -> str:
@@ -76,7 +80,25 @@ def validate_image(file) -> None:
     _validate(file, IMAGE_EXTENSIONS)
 
 
-def _validate(file, allowed: set) -> None:
+def validate_signature(file) -> None:
+    """A signature image. Never an SVG — see SIGNATURE_EXTENSIONS."""
+    _validate(file, SIGNATURE_EXTENSIONS)
+
+
+def validate_video(file) -> None:
+    """A teacher's introduction video.
+
+    Its own ceiling, because `MAX_UPLOAD_BYTES` is sized for a certificate and
+    a 60-second clip is an order of magnitude larger. `MAX_VIDEO_BYTES` is the
+    setting; the format list is deliberately short — the four containers every
+    phone records and every browser plays.
+    """
+    from django.conf import settings
+
+    _validate(file, VIDEO_EXTENSIONS, limit=getattr(settings, "MAX_VIDEO_BYTES", 50 * 1024 * 1024))
+
+
+def _validate(file, allowed: set, limit: int | None = None) -> None:
     from django.conf import settings
 
     name = getattr(file, "name", "") or ""
@@ -86,6 +108,7 @@ def _validate(file, allowed: set) -> None:
         raise ValidationError(f"{ext or 'That file type'} is not allowed. Use: {allowed_list}.")
 
     size = getattr(file, "size", 0) or 0
-    limit = getattr(settings, "MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
+    if limit is None:
+        limit = getattr(settings, "MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
     if size > limit:
         raise ValidationError(f"That file is {size // (1024 * 1024)} MB. The limit is {limit // (1024 * 1024)} MB.")

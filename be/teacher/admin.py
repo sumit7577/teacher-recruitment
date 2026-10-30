@@ -1,7 +1,7 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin, TabularInline
 
-from teacher.models import TeacherDocument, TeacherExperience, TeacherProfile
+from teacher.models import CvDownload, TeacherDocument, TeacherExperience, TeacherProfile
 
 
 class DocumentInline(TabularInline):
@@ -30,3 +30,20 @@ class TeacherDocumentAdmin(ModelAdmin):
     list_display = ("teacher", "kind", "status", "verified_by", "verified_at", "uploaded_at")
     list_filter = ("kind", "status")
     search_fields = ("teacher__user__name", "teacher__user__phone", "title")
+
+
+@admin.register(CvDownload)
+class CvDownloadAdmin(ModelAdmin):
+    """Who fetched whose CV. Read-only — it is a log, and a log somebody can
+    edit answers no question worth asking."""
+
+    list_display = ("teacher", "school_name", "user", "downloaded_at")
+    list_filter = ("downloaded_at",)
+    search_fields = ("teacher__user__name", "school_name", "user__phone")
+    date_hierarchy = "downloaded_at"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

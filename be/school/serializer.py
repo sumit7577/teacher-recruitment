@@ -8,7 +8,8 @@ has no reason to go through the firm, and the firm's fee is the introduction.
 
 from rest_framework import serializers
 
-from school.models import School
+from app import taxonomy
+from school.models import School, SchoolDocument
 
 
 class SchoolPublicSerializer(serializers.ModelSerializer):
@@ -88,3 +89,31 @@ class SchoolPanelSerializer(SchoolSelfSerializer):
             "consultant", "consultant_name", "internal_note",
             "vacancies_count", "live_vacancies",
         )
+
+
+class SchoolDocumentReadSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    verified_by_name = serializers.CharField(source="verified_by.name", read_only=True, default="")
+    file = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SchoolDocument
+        fields = (
+            "id", "kind", "kind_label", "title", "file", "status", "status_label",
+            "note", "verified_by_name", "verified_at", "uploaded_at",
+        )
+
+    def get_file(self, obj):
+        return obj.file.url if obj.file else ""
+
+
+class SchoolDocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SchoolDocument
+        fields = ("kind", "title", "file")
+
+    def validate_kind(self, value):
+        if value not in dict(taxonomy.SCHOOL_DOCUMENT_CHOICES):
+            raise serializers.ValidationError("Not a document type we accept.")
+        return value

@@ -18,12 +18,18 @@ What it is **not** is an open contact list. Three things hold:
 """
 
 from django.db.models import Prefetch, Q
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from rest_framework.generics import ListAPIView
+from rest_framework.views import APIView
 
 from app import taxonomy
+from app.responses import fail, ok
 from location.models import haversine_km
-from teacher.models import TeacherDocument, TeacherProfile
-from teacher.serializer import TeacherCardSerializer
+from payments import access
+from teacher import cv_pdf
+from teacher.models import CvDownload, TeacherDocument, TeacherProfile
+from teacher.serializer import TeacherCardSerializer, TeacherUnlockedSerializer
 from user.auth import CustomAuthentication, IsSchool
 
 
@@ -136,3 +142,84 @@ def _coords(params):
     if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
         return None, None
     return lat, lon
+
+
+# ── the gated half ──────────────────────────────────────────────────────────
+#
+# Items 11 and 12. Search above is open to any signed-in institution, because a
+# school that cannot see who is on the platform has no reason to join it. What
+# is gated is reaching those people: the phone number, the email and the CV.
+#
+# Both gates ask `payments.access`, which answers with the institution's
+# verification state AND its subscription — and, crucially, does not withhold
+# anything while no institution plan is on sale. See that module's docstring.
+
+
+def _findable():
+    """The same floor the search uses. A hidden teacher is not reachable by id
+    either — otherwise the detail endpoint is a hole in the search's rules."""
+    return (
+        TeacherProfile.objects
+        .filter(is_hidden=False, is_open_to_work=True, user__is_active=True)
+        .select_related("user", "district_ref", "block_ref")
+        .prefetch_related("documents", "experience")
+    )
+
+
+class SchoolTeacherDetail(APIView):
+    """GET v1/school/teachers/<id>/ — one teacher, as much as this school may see.
+
+    Always 200 for a findable teacher. An institution that has not subscribed
+    gets the card it would have seen in the list plus `locked` and the reason,
+    rather than a 403 — a principal comparing three shortlisted teachers should
+    not hit a wall that looks like the profile was deleted.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsSchool]
+
+    def get(self, request, pk):
+        teacher = get_object_or_404(_findable(), pk=pk)
+        unlocked, why = access.may_see_teacher_contact(request.user)
+        serializer = TeacherUnlockedSerializer if unlocked else TeacherCardSerializer
+        return ok("", {
+            **serializer(teacher).data,
+            "locked": not unlocked,
+            "locked_reason": "" if unlocked else why,
+        })
+
+
+class SchoolTeacherCV(APIView):
+    """GET v1/school/teachers/<id>/cv/ — the generated CV, as a download.
+
+    Streamed rather than handed over as a URL. The storage path carries a random
+    segment but that is obfuscation, not authorisation (`app.uploads`) — and a
+    CV holds the phone number the card spent so much care withholding. Serving
+    the bytes is what makes the gate real and the audit row honest.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsSchool]
+
+    def get(self, request, pk):
+        teacher = get_object_or_404(_findable(), pk=pk)
+        allowed, why = access.may_download_cv(request.user)
+        if not allowed:
+            # 402, not 403: this is "pay for it", not "you may never". The
+            # client shows a plan picker on 402 and an apology on 403.
+            return fail(why, status_code=402)
+
+        cv_pdf.build(teacher)
+        if not teacher.generated_cv:
+            return fail("That CV could not be built. The office has been told.", status_code=503)
+
+        CvDownload.objects.create(
+            teacher=teacher, school=request.school, user=request.user,
+            school_name=request.school.name,
+        )
+
+        name = (teacher.user.name or "teacher").strip().replace(" ", "-").lower()
+        return FileResponse(
+            teacher.generated_cv.open("rb"),
+            as_attachment=True, filename=f"{name}-cv.pdf", content_type="application/pdf",
+        )

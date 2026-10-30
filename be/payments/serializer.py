@@ -19,6 +19,10 @@ class PlanReadSerializer(serializers.ModelSerializer):
         fields = (
             "id", "code", "name", "description", "audience", "interval",
             "amount_paise", "amount_rupees", "grants_days", "grants_vacancies",
+            # What the three named plans buy. The tuple is explicit, so a
+            # column added to the model and not added here is simply absent
+            # from the price list with nothing to show for it — CLAUDE.md §5.
+            "grants_interests", "unlimited_interests", "verifies_account",
         )
 
 

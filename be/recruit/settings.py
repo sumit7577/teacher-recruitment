@@ -202,7 +202,16 @@ MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
 # A CV is a PDF and a certificate is a photo of one. 10 MB covers both with
 # room to spare, and anything larger is a scan nobody wants to download.
 MAX_UPLOAD_BYTES = int(env("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
-DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_BYTES
+
+# A teacher's introduction video is the one upload that is not a document, and
+# sizing every request for it would let a 50 MB "certificate" through. Its own
+# ceiling, checked by `app.uploads.validate_video`.
+MAX_VIDEO_BYTES = int(env("MAX_VIDEO_BYTES", str(50 * 1024 * 1024)))
+
+# Django refuses an oversized request body before any validator runs, so this
+# has to clear the LARGER of the two or a legitimate video 400s with a message
+# nobody wrote. The per-kind limits are what actually enforce the small ones.
+DATA_UPLOAD_MAX_MEMORY_SIZE = max(MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES)
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
 # ── DRF ─────────────────────────────────────────────────────────────────────

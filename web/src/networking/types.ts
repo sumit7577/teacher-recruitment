@@ -213,7 +213,38 @@ export interface TeacherExperienceResp {
   salary_lpa: string | null;
 }
 
+/** One document kind and the rule that applies to it. Sent by the server so
+ *  the client never restates a limit it could disagree with. */
+export interface DocumentKind {
+  kind: string;
+  label: string;
+  required: boolean;
+  max_bytes: number;
+  max_label: string;
+  accept: string;
+}
+
+export interface TeacherDocumentsResp {
+  documents: TeacherDocumentResp[];
+  required: { kind: string; label: string }[];
+  kinds: DocumentKind[];
+  missing: string[];
+  /** Kinds the teacher chose to send later. They stop being nagged for. */
+  deferred: string[];
+}
+
 export interface TeacherProfileResp {
+  /** The uploaded clip, if any. */
+  intro_video?: string;
+  /** The eleven-character id, never the pasted URL. */
+  youtube_video_id?: string;
+  youtube_url?: string;
+  youtube_embed_url?: string;
+  youtube_thumbnail?: string;
+  /** Built by the platform from this profile — not the teacher's own upload. */
+  generated_cv?: string;
+  generated_cv_at?: string | null;
+  deferred_documents?: string[];
   designation?: string;
   designation_label?: string;
   /** Contains "home_tuition" when the teacher has opted into tuition work.
@@ -262,6 +293,43 @@ export interface TeacherProfileResp {
   created_at: string;
 }
 
+/** What a school sees once it is verified AND subscribed — the card plus the
+ *  three things the card exists to withhold. `locked` says which it got. */
+export interface TeacherUnlockedResp extends TeacherCard {
+  locked: boolean;
+  locked_reason: string;
+  phone?: string;
+  email?: string;
+  experience?: TeacherExperienceResp[];
+  documents?: TeacherDocumentResp[];
+  expected_salary_lpa?: string | null;
+  notice_period_days?: number | null;
+  available_from?: string | null;
+  languages?: string[];
+  preferred_cities?: string[];
+  willing_to_relocate?: boolean;
+  pincode?: string;
+}
+
+/** The account's subscription state. One shape for every surface. */
+export interface PlanState {
+  audience: "teacher" | "school" | "";
+  /** False means nothing is being withheld — do not draw a paywall. */
+  gated: boolean;
+  subscribed: boolean;
+  account_verified: boolean;
+  plan_name: string;
+  plan_code: string;
+  expires_at: string | null;
+  unlimited_interests: boolean;
+  /** null means unlimited. Test for null before comparing. */
+  interests_left: number | null;
+  interests_used: number;
+}
+
+export interface SchoolDocumentResp extends TeacherDocumentResp {}
+export interface StudentDocumentResp extends TeacherDocumentResp {}
+
 export interface TeacherPanelResp extends TeacherProfileResp {
   internal_note: string;
   applications_count: number;
@@ -296,6 +364,11 @@ export interface TeacherCard {
   verification: Verification;
   police_verified: boolean;
   documents_verified: Record<string, boolean>;
+  /** The introduction video rides on the card: it is the teacher presenting
+   *  themselves, which is the opposite of contact information. */
+  intro_video?: string;
+  youtube_embed_url?: string;
+  youtube_thumbnail?: string;
 }
 
 // ── school ─────────────────────────────────────────────────────────────────
@@ -604,6 +677,11 @@ export interface Plan {
   amount_rupees: string;
   grants_days: number;
   grants_vacancies: number;
+  /** Connections this plan buys. Ignored when `unlimited_interests`. */
+  grants_interests: number;
+  unlimited_interests: boolean;
+  /** The ₹99 plan — marks the account as paid-verified. */
+  verifies_account: boolean;
 }
 
 export type OrderStatus = "created" | "paid" | "failed" | "refunded";

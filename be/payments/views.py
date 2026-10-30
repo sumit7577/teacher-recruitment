@@ -38,7 +38,8 @@ from rest_framework.views import APIView
 
 from app import mailer, razorpay_api
 from app.responses import fail, ok
-from payments.models import Order, Plan, WebhookEvent
+from payments import access
+from payments.models import Entitlement, Order, Plan, WebhookEvent
 from payments.serializer import (
     OrderCreateSerializer,
     OrderPanelSerializer,
@@ -193,6 +194,22 @@ class OrderVerifyView(APIView):
         return ok("Payment received.", OrderReadSerializer(order).data)
 
 
+class MyPlanView(APIView):
+    """GET v1/pay/me — what this account's subscription lets it do.
+
+    One shape for every surface: the teacher dashboard, the school billing page
+    and the app all read these keys. `gated: false` means nothing is being
+    withheld from this account today, and a client that sees it should not draw
+    a paywall it would be lying about. See `payments.access`.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsSignedIn]
+
+    def get(self, request):
+        return ok("", access.state_for(request.user))
+
+
 class MyOrdersView(ListAPIView):
     """GET v1/pay/orders — what this account has paid, newest first."""
 
@@ -224,6 +241,15 @@ def settle(order: Order, payment: dict) -> bool:
 
     if not newly:
         return False
+
+    # What the money bought, applied once. Inside no transaction of its own:
+    # `apply` is additive and `mark_paid` has already committed, so a failure
+    # here leaves a paid order with no entitlement — recoverable by staff from
+    # the order row — rather than rolling back a payment that really happened.
+    try:
+        Entitlement.apply(locked)
+    except Exception:  # noqa: BLE001
+        logger.exception("entitlement not applied for order %s", locked.id)
 
     _email_receipt(locked)
     return True

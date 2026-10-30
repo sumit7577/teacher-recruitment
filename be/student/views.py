@@ -13,14 +13,19 @@ take one of them forgetting.
 """
 
 from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.views import APIView
 
+from app import taxonomy
 from app.jsonfilter import json_list_has
 from app.responses import fail, ok
 from location.models import haversine_km
-from student.models import StudentProfile, TuitionRequirement
+from student.models import StudentDocument, StudentProfile, TuitionRequirement
 from student.serializer import (
+    StudentDocumentReadSerializer,
+    StudentDocumentSerializer,
     ConsentSerializer,
     StudentPanelSerializer,
     StudentProfileSerializer,
@@ -233,6 +238,122 @@ class OpenRequirementList(ListAPIView):
 
 
 # ── the office ──────────────────────────────────────────────────────────────
+
+
+class StudentDocumentList(ListCreateAPIView):
+    """GET / POST v1/student/documents/ — items 16 to 19.
+
+    School ID, fee receipt, bonafide certificate, report card. The same locker
+    the teacher side has had since the start, with a shorter list of kinds:
+    a family proves enrolment, not credentials.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsStudent]
+    serializer_class = StudentDocumentSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return self.request.student.documents.all()
+
+    def list(self, request, *args, **kwargs):
+        return ok("", {
+            "documents": StudentDocumentReadSerializer(self.get_queryset(), many=True).data,
+            "kinds": [
+                {"kind": code, "label": label}
+                for code, label in taxonomy.STUDENT_DOCUMENT_CHOICES
+            ],
+            "verification": request.student.verification,
+        })
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        kind = serializer.validated_data["kind"]
+        if kind != "other":
+            self.request.student.documents.filter(kind=kind).delete()
+        document = serializer.save(student=self.request.student)
+        return ok("Uploaded.", StudentDocumentReadSerializer(document).data)
+
+
+class StudentDocumentDetail(APIView):
+    """DELETE v1/student/documents/<id>/ — withdraw a document."""
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsStudent]
+
+    def delete(self, request, pk):
+        document = get_object_or_404(request.student.documents, pk=pk)
+        document.delete()
+        return ok("Removed.")
+
+
+class PanelStudentDocumentVerify(APIView):
+    """POST v1/panel/students/<student>/documents/<document>/ — item 25."""
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsStaff]
+
+    def post(self, request, pk, document):
+        student = get_object_or_404(StudentProfile, pk=pk)
+        row = get_object_or_404(student.documents, pk=document)
+        status = str(request.data.get("status") or "").strip()
+        if status not in dict(taxonomy.VERIFICATION_CHOICES):
+            return fail("Pass status as pending, verified or rejected.")
+        note = str(request.data.get("note") or "")
+        if status == taxonomy.VERIFICATION_REJECTED and not note:
+            return fail("Say why it was rejected — the family is shown this.")
+        row.mark(status, by=request.user, note=note)
+
+        from notifications.service import deliver
+
+        if status != taxonomy.VERIFICATION_PENDING:
+            verb = "verified" if status == taxonomy.VERIFICATION_VERIFIED else "could not be accepted"
+            deliver(
+                [student.user], kind="document",
+                title=f"Your {row.get_kind_display()} was {verb}",
+                body=note or "Open the app to see your documents.",
+                data={"screen": "documents"},
+            )
+        return ok("Saved.", StudentDocumentReadSerializer(row).data)
+
+
+class PanelStudentVerify(APIView):
+    """POST v1/panel/students/<id>/verify — item 21.
+
+    The profile's own verification, distinct from each document's. Staff read
+    the school ID and the bonafide certificate and then say whether the child
+    is who the profile claims — one answer about the family, not four about
+    their paperwork.
+
+    A separate endpoint from `PanelStudentDetail`'s PATCH for the reason the
+    teacher side has one: `verified_by` and `verified_at` must be written
+    together with the status, and a PATCH that happens to include the field
+    writes none of them.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsStaff]
+
+    def post(self, request, pk):
+        student = get_object_or_404(StudentProfile, pk=pk)
+        status = str(request.data.get("status") or "").strip()
+        if status not in dict(taxonomy.VERIFICATION_CHOICES):
+            return fail("Pass status as pending, verified or rejected.")
+        reason = str(request.data.get("reason") or "")
+        if status == taxonomy.VERIFICATION_REJECTED and not reason:
+            return fail("Say why — the family is shown this.")
+
+        student.verification = status
+        student.rejection_reason = reason[:300] if status == taxonomy.VERIFICATION_REJECTED else ""
+        student.verified_by = request.user
+        student.verified_at = (
+            timezone.now() if status != taxonomy.VERIFICATION_PENDING else None
+        )
+        student.save(update_fields=[
+            "verification", "rejection_reason", "verified_by", "verified_at", "updated_at",
+        ])
+        return ok("Saved.", StudentPanelSerializer(student).data)
 
 
 class PanelStudentList(ListAPIView):

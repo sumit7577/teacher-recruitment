@@ -114,6 +114,8 @@ export default function BillingPage({ role }: { role: PlanAudience }) {
 
   return (
     <>
+      <CurrentPlan />
+
       <QueryState
         isLoading={plans.isLoading}
         error={plans.error}
@@ -136,6 +138,14 @@ export default function BillingPage({ role }: { role: PlanAudience }) {
                     ) : null}
                     {plan.grants_vacancies ? (
                       <span className="chip">{plan.grants_vacancies} vacancies</span>
+                    ) : null}
+                    {plan.unlimited_interests ? (
+                      <span className="chip chip-ok">Unlimited connections</span>
+                    ) : plan.grants_interests ? (
+                      <span className="chip">{plan.grants_interests} connections</span>
+                    ) : null}
+                    {plan.verifies_account ? (
+                      <span className="chip">Account verified</span>
                     ) : null}
                     {plan.interval !== "once" ? (
                       <span className="chip">
@@ -234,5 +244,70 @@ export function StatusChip({ status }: { status: Order["status"] }) {
     >
       {LABEL[status]}
     </span>
+  );
+}
+
+
+/**
+ * What this account has already bought, and what is left of it.
+ *
+ * Renders nothing at all when `gated` is false. That is the point: with no
+ * plan on sale for this audience, nothing is being withheld, and a card
+ * announcing "0 connections remaining" would be a paywall we are not actually
+ * enforcing — see `payments/access.py`.
+ */
+function CurrentPlan() {
+  const state = useQuery({ queryKey: ["pay", "me"], queryFn: ApiController.getMyPlan });
+  const data = state.data;
+
+  if (!data || !data.gated) return null;
+
+  const left = data.unlimited_interests ? "Unlimited" : data.interests_left ?? 0;
+  const expires = data.expires_at
+    ? new Date(data.expires_at).toLocaleDateString(undefined, {
+      day: "numeric", month: "long", year: "numeric",
+    })
+    : null;
+
+  return (
+    <Column
+      className={cn(
+        "card gap-3 p-4 sm:p-5",
+        data.subscribed ? "border-ok/30 bg-ok-soft/40" : "",
+      )}
+    >
+      <Row className="flex-wrap items-start justify-between gap-3">
+        <Column className="gap-0.5">
+          <span className="label">Your plan</span>
+          <h2 className="font-display text-base font-bold text-ink-1">
+            {data.subscribed ? data.plan_name : "No plan yet"}
+          </h2>
+          <p className="text-sm text-ink-2">
+            {data.subscribed
+              ? expires
+                ? `Active until ${expires}.`
+                : "Active."
+              : "Choose one below to start connecting with people here."}
+          </p>
+        </Column>
+        {data.subscribed ? (
+          <Column className="shrink-0 items-end gap-0.5">
+            <span className="font-display text-xl font-extrabold text-ink-1">{left}</span>
+            <span className="text-xs text-ink-3">
+              {data.unlimited_interests ? "connections" : "connections left"}
+            </span>
+          </Column>
+        ) : null}
+      </Row>
+
+      {data.subscribed && data.account_verified ? (
+        <Row className="flex-wrap gap-1.5">
+          <span className="chip chip-ok">Account verified</span>
+          {data.interests_used ? (
+            <span className="chip">{data.interests_used} used so far</span>
+          ) : null}
+        </Row>
+      ) : null}
+    </Column>
   );
 }

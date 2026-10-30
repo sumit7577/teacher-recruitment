@@ -17,7 +17,7 @@ from django.utils import timezone
 from app import taxonomy
 from app.public_id import PublicId
 from location.models import NearbyQuerySet
-from app.uploads import upload_to, validate_document
+from app.uploads import upload_to, validate_document, validate_video
 from user.models import User
 
 
@@ -160,6 +160,43 @@ class TeacherProfile(models.Model):
     # employer might be looking.
     is_hidden = models.BooleanField(default=False, db_index=True)
 
+    # ── introducing themselves ──────────────────────────────────────────
+    #
+    # A school shortlisting from twelve identical CVs is choosing on a feeling,
+    # and sixty seconds of someone teaching settles it faster than another
+    # paragraph about "a passion for education". Two routes because teachers
+    # arrive with one or the other: a file from their phone, or a link to the
+    # demo lesson already on their channel.
+    intro_video = models.FileField(
+        upload_to=upload_to("teacher", "video"), validators=[validate_video],
+        blank=True, null=True, max_length=500,
+    )
+    # The eleven-character id, not the pasted URL — see `app.links`. Stored bare
+    # so the watch, embed and thumbnail URLs are all derived from one column
+    # and two copies of the same video compare equal.
+    youtube_video_id = models.CharField(max_length=16, blank=True, default="")
+
+    # ── "choose later" ──────────────────────────────────────────────────
+    #
+    # A teacher who has not got their CTET scorecard to hand should be able to
+    # say so and carry on, rather than abandoning signup at the one question
+    # they cannot answer. The kinds listed here stop being nagged for on the
+    # dashboard; the panel still sees them as outstanding, because a deferral
+    # is the teacher's intention, not a decision that the document is optional.
+    deferred_documents = models.JSONField(default=list, blank=True)
+
+    # ── the generated CV ────────────────────────────────────────────────
+    #
+    # Distinct from `cv` above, which is the teacher's own file. This one is
+    # built from the profile by `teacher.cv_pdf`, cached here so a school
+    # downloading it does not re-render, and stamped with when it was built so
+    # a profile edited since can be spotted and rebuilt.
+    generated_cv = models.FileField(
+        upload_to=upload_to("teacher", "generated-cv"),
+        blank=True, null=True, max_length=500,
+    )
+    generated_cv_at = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -193,16 +230,49 @@ class TeacherProfile(models.Model):
     @property
     def missing_documents(self) -> list:
         """Which of the required documents are not uploaded yet — the teacher
-        dashboard's "one reference to go" line."""
+        dashboard's "one reference to go" line.
+
+        A kind the teacher has deferred is left out: they have already answered
+        this question, and asking again is the nag that makes people stop
+        opening the app.
+        """
+        if not self.pk:
+            return list(taxonomy.REQUIRED_DOCUMENTS)
+        held = set(self.documents.values_list("kind", flat=True))
+        deferred = set(self.deferred_documents or [])
+        return [
+            kind for kind in taxonomy.REQUIRED_DOCUMENTS
+            if kind not in held and kind not in deferred
+        ]
+
+    @property
+    def outstanding_documents(self) -> list:
+        """What staff see: everything required and not held, deferrals and all.
+
+        `missing_documents` is the teacher's view and honours their "choose
+        later"; this is the office's, and a deferral does not make a document
+        arrive. Keeping them as two properties is what stops one of them
+        quietly becoming the other.
+        """
         if not self.pk:
             return list(taxonomy.REQUIRED_DOCUMENTS)
         held = set(self.documents.values_list("kind", flat=True))
         return [kind for kind in taxonomy.REQUIRED_DOCUMENTS if kind not in held]
 
+    @property
+    def has_intro_video(self) -> bool:
+        return bool(self.intro_video) or bool(self.youtube_video_id)
+
     def save(self, *args, **kwargs):
         # Subjects are matched case-insensitively against a vacancy's subject,
         # so they are stored trimmed and title-cased once here rather than
         # lowered at every read site.
+        # A deferral of a kind that has since been uploaded is stale, and a
+        # stale deferral silently suppresses the reminder for a document the
+        # teacher replaced. Cleared here, where both facts are to hand.
+        if self.pk and isinstance(self.deferred_documents, list) and self.deferred_documents:
+            held = set(self.documents.values_list("kind", flat=True))
+            self.deferred_documents = [k for k in self.deferred_documents if k not in held]
         if isinstance(self.subjects, list):
             seen = {}
             for subject in self.subjects:
@@ -285,6 +355,46 @@ class TeacherDocument(models.Model):
                 name="uq_teacher_document_kind",
             ),
         ]
+
+
+class CvDownload(models.Model):
+    """Who fetched whose CV, and when.
+
+    `TeacherCardSerializer` has always promised "a gated download endpoint that
+    records who fetched it". This is the record. It exists because the firm's
+    business is being the channel between a teacher and a school: the CV
+    download is the one sanctioned way around that, so it is the one that has
+    to be answerable when a teacher asks who has their phone number.
+
+    Never deleted when a school is — the question "who downloaded this" must
+    still have an answer after the account that did it has gone, which is why
+    `school` is nullable with SET_NULL rather than a cascade.
+    """
+
+    id = PublicId(prefix="dl")
+    teacher = models.ForeignKey(
+        TeacherProfile, on_delete=models.CASCADE, related_name="cv_downloads",
+    )
+    school = models.ForeignKey(
+        "school.School", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="cv_downloads",
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="cv_downloads",
+    )
+    # Frozen at the moment of download. The school may rename itself or close;
+    # the log still has to say who it was at the time.
+    school_name = models.CharField(max_length=180, blank=True, default="")
+    downloaded_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self) -> str:
+        return f"{self.school_name or 'someone'} → {self.teacher_id}"
+
+    class Meta:
+        managed = True
+        db_table = "teacher_cv_download"
+        ordering = ("-downloaded_at",)
+        indexes = [models.Index(fields=["teacher", "-downloaded_at"])]
 
 
 class TeacherExperience(models.Model):

@@ -9,6 +9,7 @@ import EmailCard from "@/components/account/EmailCard";
 import Column from "@/components/common/Column";
 import Field from "@/components/common/Field";
 import Row from "@/components/common/Row";
+import DocumentLocker from "@/components/workspace/DocumentLocker";
 import QueryState from "@/components/workspace/QueryState";
 import VerificationBanner from "@/components/workspace/VerificationBanner";
 import ApiController from "@/networking";
@@ -34,6 +35,18 @@ export default function SchoolProfilePage() {
               thing: where applicants should write. */}
           <EmailCard />
           <Certificate school={school.data} />
+          {/* Everything else the office may ask for — school ID, bonafide,
+              registration, PAN. Separate from the affiliation certificate
+              above, which is the single document that gates publishing and
+              whose rule must not change by being folded into a list. */}
+          <DocumentLocker
+            queryKey={["school", "documents"]}
+            title="Supporting documents"
+            blurb="School ID, bonafide certificate, registration, PAN — whatever the office has asked you for. Each one is checked once and reused."
+            fetch={ApiController.getSchoolDocuments}
+            upload={ApiController.uploadSchoolDocument}
+            remove={ApiController.deleteSchoolDocument}
+          />
           <Details school={school.data} facets={facets.data ?? null} />
         </>
       ) : null}

@@ -8,6 +8,7 @@ import EmailCard from "@/components/account/EmailCard";
 import Column from "@/components/common/Column";
 import Field from "@/components/common/Field";
 import Row from "@/components/common/Row";
+import DocumentLocker from "@/components/workspace/DocumentLocker";
 import QueryState from "@/components/workspace/QueryState";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
@@ -34,6 +35,18 @@ export default function StudentProfilePage() {
           <ConsentCard profile={profile.data} />
           <EmailCard />
           <DetailsForm profile={profile.data} />
+          {/* Items 16–19. Below the details, because a document proving the
+              child is in Class 10 is only worth sending after the profile
+              says Class 10. */}
+          <DocumentLocker
+            queryKey={["student", "documents"]}
+            title="Documents"
+            blurb="School ID, a fee receipt, a bonafide certificate or a report card. Optional, and they help a teacher take an enquiry seriously."
+            fetch={ApiController.getStudentDocuments}
+            upload={ApiController.uploadStudentDocument}
+            remove={ApiController.deleteStudentDocument}
+            footnote="PDF or a clear photo, up to 10 MB. Only the office sees these — never a teacher."
+          />
         </>
       ) : (
         <CreateForm />

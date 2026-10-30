@@ -13,7 +13,7 @@ reconciliation becomes impossible to trust.
 from django.contrib import admin
 from unfold.admin import ModelAdmin
 
-from payments.models import Order, Plan, WebhookEvent
+from payments.models import Entitlement, Order, Plan, WebhookEvent
 
 
 @admin.register(Plan)
@@ -62,3 +62,23 @@ class WebhookEventAdmin(ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+
+@admin.register(Entitlement)
+class EntitlementAdmin(ModelAdmin):
+    """What an account has bought, as the gates read it.
+
+    Editable, unlike the ledger above — this is the row staff reach for when a
+    payment landed and the entitlement did not, or when somebody is owed a
+    goodwill extension. The `Order` it came from stays untouched, which is what
+    keeps the money record and the access record separable.
+    """
+
+    list_display = (
+        "user", "plan", "expires_at", "account_verified",
+        "interest_allowance", "interests_used", "unlimited_interests",
+    )
+    list_filter = ("plan", "account_verified", "unlimited_interests")
+    search_fields = ("user__name", "user__phone", "user__email")
+    readonly_fields = ("id", "created_at", "updated_at")
+    autocomplete_fields = ("user", "plan")

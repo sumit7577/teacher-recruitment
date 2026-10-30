@@ -1,6 +1,7 @@
 """The teacher's own profile, and the panel's view of every teacher."""
 
 from django.db.models import Count, Prefetch, Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.generics import ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.response import Response
@@ -8,6 +9,7 @@ from rest_framework.views import APIView
 
 from app import taxonomy
 from app.responses import fail, ok
+from teacher import cv_pdf
 from teacher.models import TeacherDocument, TeacherExperience, TeacherProfile
 from teacher.serializer import (
     TeacherDocumentReadSerializer,
@@ -97,13 +99,34 @@ class TeacherDocumentList(ListCreateAPIView):
 
     def list(self, request, *args, **kwargs):
         queryset = self.get_queryset()
+        labels = dict(taxonomy.DOCUMENT_CHOICES)
         return ok("", {
             "documents": TeacherDocumentReadSerializer(queryset, many=True).data,
             "required": [
-                {"kind": kind, "label": dict(taxonomy.DOCUMENT_CHOICES)[kind]}
+                {"kind": kind, "label": labels[kind]}
                 for kind in taxonomy.REQUIRED_DOCUMENTS
             ],
+            # Every kind, with the rule that applies to it. Sent rather than
+            # restated in the client, because the limits now differ per kind
+            # (2 MB for a marksheet, images only for a signature) and a
+            # frontend that hardcodes them is a frontend that disagrees with
+            # the server the day one changes.
+            "kinds": [
+                {
+                    "kind": code,
+                    "label": label,
+                    "required": code in taxonomy.REQUIRED_DOCUMENTS,
+                    "max_bytes": taxonomy.document_limit(code),
+                    "max_label": f"{taxonomy.document_limit(code) // taxonomy.MB} MB",
+                    "accept": (
+                        ".jpg,.jpeg,.png,.webp" if code in taxonomy.IMAGE_ONLY_DOCUMENTS
+                        else ".pdf,.jpg,.jpeg,.png,.webp"
+                    ),
+                }
+                for code, label in taxonomy.DOCUMENT_CHOICES
+            ],
             "missing": request.teacher.missing_documents,
+            "deferred": list(request.teacher.deferred_documents or []),
         })
 
     def create(self, request, *args, **kwargs):
@@ -115,6 +138,17 @@ class TeacherDocumentList(ListCreateAPIView):
             # inheriting the old row's "verified" would be a forgery.
             self.request.teacher.documents.filter(kind=kind).delete()
         document = serializer.save(teacher=self.request.teacher)
+
+        # A "choose later" for the kind that just arrived is answered. Cleared
+        # here and not only in `TeacherProfile.save()`, because saving a
+        # document does not save the profile — nothing on this path would ever
+        # have called it, and the teacher would keep seeing "you said you would
+        # send this later" beside a document sitting right there.
+        deferred = list(self.request.teacher.deferred_documents or [])
+        if kind in deferred:
+            self.request.teacher.deferred_documents = [k for k in deferred if k != kind]
+            self.request.teacher.save(update_fields=["deferred_documents", "updated_at"])
+
         return ok("Uploaded.", TeacherDocumentReadSerializer(document).data)
 
 
@@ -128,6 +162,82 @@ class TeacherDocumentDetail(APIView):
         document = get_object_or_404(request.teacher.documents, pk=pk)
         document.delete()
         return ok("Removed.")
+
+
+class TeacherDocumentDefer(APIView):
+    """POST v1/teacher/profile/documents/defer/ — "I will choose this later".
+
+    Item 2 of the additional requirements. Its own endpoint rather than a field
+    on the profile PATCH, for the same reason consent is: it is an answer the
+    teacher gives about one document, not a column any form that happens to
+    include it may toggle.
+
+    Body: `{"kind": "ctet", "defer": true}`. Sending `false` undoes it.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsTeacher]
+
+    def post(self, request):
+        kind = str(request.data.get("kind") or "").strip()
+        if kind not in dict(taxonomy.DOCUMENT_CHOICES):
+            return fail("Not a document type we accept.")
+
+        teacher = request.teacher
+        deferred = list(teacher.deferred_documents or [])
+        wants = str(request.data.get("defer", True)).lower() not in ("0", "false", "no")
+
+        if wants:
+            if teacher.documents.filter(kind=kind).exists():
+                # Nothing to defer — they already sent it. Said plainly rather
+                # than silently recorded, or the UI shows "choose later" beside
+                # a document that is sitting right there.
+                return fail("You have already uploaded that one.")
+            if kind not in deferred:
+                deferred.append(kind)
+        else:
+            deferred = [k for k in deferred if k != kind]
+
+        teacher.deferred_documents = deferred
+        teacher.save(update_fields=["deferred_documents", "updated_at"])
+        return ok(
+            "We will ask you again later." if wants else "We will ask for it again.",
+            {"deferred_documents": deferred, "missing": teacher.missing_documents},
+        )
+
+
+class TeacherCvView(APIView):
+    """GET / POST v1/teacher/profile/cv/ — the CV the platform builds.
+
+    Item 7. GET downloads it, building it first if the profile has changed
+    since it was last rendered; POST forces a rebuild, which is what the
+    "Regenerate" button calls after an edit.
+
+    This is the teacher's own copy. A school's gated download is a different
+    endpoint with a different audit trail — see `teacher.school_views`.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsTeacher]
+
+    def get(self, request):
+        teacher = TeacherProfileView._load(request.teacher.pk)
+        cv_pdf.build(teacher)
+        if not teacher.generated_cv:
+            return fail("That CV could not be built.", status_code=503)
+        name = (teacher.user.name or "teacher").strip().replace(" ", "-").lower()
+        return FileResponse(
+            teacher.generated_cv.open("rb"),
+            as_attachment=True, filename=f"{name}-cv.pdf", content_type="application/pdf",
+        )
+
+    def post(self, request):
+        teacher = TeacherProfileView._load(request.teacher.pk)
+        cv_pdf.build(teacher, force=True)
+        return ok("Your CV has been rebuilt.", {
+            "generated_cv": teacher.generated_cv.url if teacher.generated_cv else "",
+            "generated_cv_at": teacher.generated_cv_at,
+        })
 
 
 class TeacherExperienceList(ListCreateAPIView):

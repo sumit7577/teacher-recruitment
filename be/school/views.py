@@ -3,13 +3,19 @@
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.generics import ListAPIView
+from rest_framework.generics import ListAPIView, ListCreateAPIView
 from rest_framework.views import APIView
 
 from app import taxonomy
 from app.responses import fail, ok
-from school.models import School
-from school.serializer import SchoolPanelSerializer, SchoolSelfSerializer, SchoolSerializer
+from school.models import School, SchoolDocument
+from school.serializer import (
+    SchoolDocumentReadSerializer,
+    SchoolDocumentSerializer,
+    SchoolPanelSerializer,
+    SchoolSelfSerializer,
+    SchoolSerializer,
+)
 from user.auth import CustomAuthentication, IsSchool, IsSchoolAudience, IsStaff
 
 
@@ -126,6 +132,91 @@ def _panel_queryset():
             distinct=True,
         ),
     )
+
+
+class SchoolDocumentList(ListCreateAPIView):
+    """GET / POST v1/school/documents/ — item 13.
+
+    Re-uploading a kind replaces it, exactly as the teacher locker does: the
+    unique constraint would otherwise reject the second upload with a database
+    error, and a school whose registration scan came out dark has to be able to
+    send a better one.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsSchool]
+    serializer_class = SchoolDocumentSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return self.request.school.documents.all()
+
+    def list(self, request, *args, **kwargs):
+        return ok("", {
+            "documents": SchoolDocumentReadSerializer(self.get_queryset(), many=True).data,
+            "kinds": [
+                {"kind": code, "label": label}
+                for code, label in taxonomy.SCHOOL_DOCUMENT_CHOICES
+            ],
+        })
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        kind = serializer.validated_data["kind"]
+        if kind != "other":
+            # Back to pending. A replaced document has not been checked, and
+            # inheriting the old row's "verified" would be a forgery.
+            self.request.school.documents.filter(kind=kind).delete()
+        document = serializer.save(school=self.request.school)
+        return ok("Uploaded.", SchoolDocumentReadSerializer(document).data)
+
+
+class SchoolDocumentDetail(APIView):
+    """DELETE v1/school/documents/<id>/ — withdraw a document."""
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsSchool]
+
+    def delete(self, request, pk):
+        document = get_object_or_404(request.school.documents, pk=pk)
+        document.delete()
+        return ok("Removed.")
+
+
+class PanelSchoolDocumentVerify(APIView):
+    """POST v1/panel/schools/<school>/documents/<document>/ — item 25.
+
+    The same shape as the teacher's document verification, down to the refusal
+    to reject without a reason: a rejection the institution cannot act on is a
+    telephone call to the office.
+    """
+
+    authentication_classes = [CustomAuthentication]
+    permission_classes = [IsStaff]
+
+    def post(self, request, pk, document):
+        school = get_object_or_404(School, pk=pk)
+        row = get_object_or_404(school.documents, pk=document)
+        status = str(request.data.get("status") or "").strip()
+        if status not in dict(taxonomy.VERIFICATION_CHOICES):
+            return fail("Pass status as pending, verified or rejected.")
+        note = str(request.data.get("note") or "")
+        if status == taxonomy.VERIFICATION_REJECTED and not note:
+            return fail("Say why it was rejected — the institution is shown this.")
+        row.mark(status, by=request.user, note=note)
+
+        from notifications.service import deliver
+
+        if status != taxonomy.VERIFICATION_PENDING:
+            verb = "verified" if status == taxonomy.VERIFICATION_VERIFIED else "could not be accepted"
+            deliver(
+                [school.user], kind="document",
+                title=f"Your {row.get_kind_display()} was {verb}",
+                body=note or "Open your dashboard to see your documents.",
+                data={"screen": "documents"},
+            )
+        return ok("Saved.", SchoolDocumentReadSerializer(row).data)
 
 
 class PanelSchoolList(ListAPIView):
