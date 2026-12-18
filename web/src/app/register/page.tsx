@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 
+import { authSiteFrom } from "@/components/auth/AuthPanel";
 import RegisterForm from "@/components/auth/RegisterForm";
 import { signupRoleFromParam } from "@/Hooks/roleParam";
 import type { Role } from "@/Hooks/useSession";
 import { serverGetData } from "@/networking/server";
-import type { VacancyFacets } from "@/networking/types";
+import type { PublicSiteResp, VacancyFacets } from "@/networking/types";
 
 export const metadata: Metadata = {
   title: "Create an account",
@@ -23,14 +24,16 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
   const role: Role = signupRoleFromParam(asParam);
   // The taxonomy for the dropdowns, fetched on the server so the form has its
   // options in the first paint rather than after a round trip.
-  const facets = await serverGetData<VacancyFacets>("/v1/public/vacancies/filters/", {
-    revalidate: 600,
-  });
+  const [facets, site] = await Promise.all([
+    serverGetData<VacancyFacets>("/v1/public/vacancies/filters/", { revalidate: 600 }),
+    serverGetData<PublicSiteResp>("/v1/public/site/", { revalidate: 300 }),
+  ]);
   return (
     <RegisterForm
       initialRole={role}
       initialStep={one(params.step) === "profile" ? "profile" : "account"}
       facets={facets}
+      site={authSiteFrom(site)}
     />
   );
 }

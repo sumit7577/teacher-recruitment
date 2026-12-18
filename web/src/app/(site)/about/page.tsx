@@ -1,8 +1,11 @@
+import { ArrowRightIcon, EnvelopeIcon, PhoneIcon } from "@heroicons/react/24/outline";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import Avatar from "@/components/common/Avatar";
+import Accent from "@/components/site/Accent";
+import PageHero from "@/components/site/PageHero";
+import StatsBand from "@/components/site/StatsBand";
 import { serverGetData } from "@/networking/server";
 import type { PublicSiteResp } from "@/networking/types";
 
@@ -14,94 +17,100 @@ export const metadata: Metadata = {
 export default async function AboutPage() {
   const site = await serverGetData<PublicSiteResp>("/v1/public/site/", { revalidate: 300 });
   const settings = site?.settings;
-  const team = site?.team ?? [];
+  const team = (site?.team ?? []).filter((member) => member.is_published !== false);
 
   return (
-    <Column className="mx-auto w-full max-w-5xl gap-12 px-4 py-9 sm:px-6 sm:py-12">
-      <Column className="max-w-3xl gap-4">
-        <h1 className="font-display text-2xl font-extrabold text-ink-1 sm:text-4xl">
-          {settings?.about_heading || "About us"}
-        </h1>
-        {settings?.about_body ? (
-          <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2 sm:text-lg">
-            {settings.about_body}
-          </p>
-        ) : null}
-      </Column>
+    <>
+      <PageHero
+        crumb="About"
+        eyebrow="About us"
+        title={<Accent text={settings?.about_heading || "About us"} />}
+        lede={
+          settings?.about_body ? <p className="whitespace-pre-line">{settings.about_body}</p> : settings?.tagline || null
+        }
+        actions={
+          <>
+            <Link href="/jobs" className="btn btn-accent btn-lg">
+              See vacancies
+              <ArrowRightIcon aria-hidden className="h-4 w-4" />
+            </Link>
+            <Link href="/contact" className="btn btn-glass btn-lg">Contact us</Link>
+          </>
+        }
+      />
 
-      {settings?.stats?.length ? (
-        <Row className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-          {settings.stats.map((stat) => (
-            <Column key={stat.label} className="card gap-1 p-5">
-              <span className="font-display text-2xl font-extrabold text-accent">{stat.value}</span>
-              <span className="text-sm font-semibold text-ink-1">{stat.label}</span>
-              {stat.note ? <span className="text-xs text-ink-3">{stat.note}</span> : null}
-            </Column>
-          ))}
-        </Row>
-      ) : null}
+      {settings?.stats?.length ? <StatsBand stats={settings.stats} marquee={false} /> : null}
 
       {team.length ? (
-        <Column className="gap-6">
-          <Column className="gap-2">
-            <h2 className="font-display text-xl font-extrabold text-ink-1 sm:text-2xl">
-              The people you will be dealing with
-            </h2>
-            <p className="text-[15px] text-ink-2">
-              A named consultant per account, not a shared inbox.
-            </p>
-          </Column>
-          <Row className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-            {team.map((member) => (
-              <Column key={member.id} className="card gap-3 p-5">
-                {member.photo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={member.photo_url}
-                    alt={member.name}
-                    className="h-16 w-16 rounded-full border border-line object-cover"
-                  />
-                ) : (
-                  <span
-                    aria-hidden
-                    className="grid h-16 w-16 place-items-center rounded-full bg-accent-soft font-display text-lg font-bold text-accent"
-                  >
-                    {member.name.slice(0, 1)}
-                  </span>
-                )}
-                <Column className="gap-0.5">
-                  <span className="font-display text-base font-bold text-ink-1">{member.name}</span>
-                  {member.role ? <span className="text-sm text-ink-3">{member.role}</span> : null}
-                </Column>
-                {member.bio ? <p className="text-sm leading-relaxed text-ink-2">{member.bio}</p> : null}
-                <Column className="gap-1 pt-1">
-                  {member.phone ? (
-                    <a href={`tel:${member.phone}`} className="text-sm font-medium text-accent hover:underline">
-                      {member.phone}
-                    </a>
+        <section className="s-section" aria-labelledby="team-heading">
+          <div className="s-wrap">
+            <div className="s-sec-head">
+              <div>
+                <span className="eyebrow eyebrow-rule">The team</span>
+                <h2 id="team-heading" className="s-display s-h2 text-ink-1">
+                  The people you will be <Accent text="dealing with." />
+                </h2>
+              </div>
+              <p className="s-lede max-w-[420px]">A named consultant per account, not a shared inbox.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {team.map((member) => (
+                <div key={member.id} className="card flex flex-col gap-3.5 rounded-[22px] p-6">
+                  {member.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={member.photo_url}
+                      alt={member.name}
+                      className="h-16 w-16 rounded-full border border-line object-cover"
+                    />
+                  ) : (
+                    <Avatar name={member.name} size="lg" />
+                  )}
+                  <div>
+                    <p className="font-display text-xl font-semibold leading-tight text-ink-1">{member.name}</p>
+                    {member.role ? <p className="mt-0.5 text-sm text-ink-3">{member.role}</p> : null}
+                  </div>
+                  {member.bio ? <p className="text-[15px] leading-relaxed text-ink-2">{member.bio}</p> : null}
+                  {member.phone || member.email ? (
+                    <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                      {member.phone ? (
+                        <a href={`tel:${member.phone}`} className="btn btn-outline btn-sm">
+                          <PhoneIcon aria-hidden className="h-4 w-4" />
+                          {member.phone}
+                        </a>
+                      ) : null}
+                      {member.email ? (
+                        <a href={`mailto:${member.email}`} className="btn btn-ghost btn-sm min-w-0">
+                          <EnvelopeIcon aria-hidden className="h-4 w-4" />
+                          <span className="truncate">{member.email}</span>
+                        </a>
+                      ) : null}
+                    </div>
                   ) : null}
-                  {member.email ? (
-                    <a href={`mailto:${member.email}`} className="text-sm text-ink-2 hover:text-accent">
-                      {member.email}
-                    </a>
-                  ) : null}
-                </Column>
-              </Column>
-            ))}
-          </Row>
-        </Column>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       ) : null}
 
-      <Row className="card flex-col items-start justify-between gap-5 p-6 sm:flex-row sm:items-center">
-        <Column className="gap-1">
-          <h2 className="font-display text-lg font-bold text-ink-1">Looking for a post, or filling one?</h2>
-          <p className="text-sm text-ink-2">Either way, the office will call you back.</p>
-        </Column>
-        <Row className="gap-2.5">
-          <Link href="/jobs" className="btn btn-outline">See vacancies</Link>
-          <Link href="/contact" className="btn btn-accent">Contact us</Link>
-        </Row>
-      </Row>
-    </Column>
+      <section className={team.length ? "s-wrap" : "s-wrap mt-[clamp(56px,6vw,96px)]"} aria-labelledby="about-cta-heading">
+        <div className="s-closer">
+          <div className="s-closer-grid">
+            <div>
+              <h2 id="about-cta-heading" className="s-display mt-0">Looking for a post, or filling one?</h2>
+              <p>Either way, the office will call you back.</p>
+            </div>
+            <div className="s-closer-acts">
+              <Link href="/jobs" className="btn btn-lg s-btn-ink">See vacancies</Link>
+              <Link href="/contact" className="btn btn-lg s-btn-white">
+                Contact us
+                <ArrowRightIcon aria-hidden className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
   );
 }

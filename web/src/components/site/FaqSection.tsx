@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
-import { cn } from "@/lib/cn";
+import Accent from "@/components/site/Accent";
 import type { FaqResp } from "@/networking/types";
 
 /**
@@ -19,6 +17,9 @@ import type { FaqResp } from "@/networking/types";
  * Plain <details>/<summary> rather than a bespoke accordion: it is keyboard
  * accessible and findable by the browser's own in-page search without any of
  * that being written, and in-page search is how people actually use an FAQ.
+ *
+ * `aside` is the "ask the office" card under the heading — passed in from the
+ * server page, which has the office's numbers.
  */
 const LABELS: Record<string, string> = {
   all: "Everyone",
@@ -27,10 +28,11 @@ const LABELS: Record<string, string> = {
   student: "Parents",
 };
 
-export default function FaqSection({ faqs }: { faqs: FaqResp[] }) {
+export default function FaqSection({ faqs, aside }: { faqs: FaqResp[]; aside?: React.ReactNode }) {
   const published = faqs.filter((faq) => faq.is_published);
   const audiences = [...new Set(published.map((faq) => faq.audience))];
-  const [tab, setTab] = useState<string>(audiences[0] ?? "all");
+  const tabs = audiences.filter((audience) => audience !== "all");
+  const [tab, setTab] = useState<string>(tabs[0] ?? audiences[0] ?? "all");
 
   if (!published.length) return null;
 
@@ -39,58 +41,45 @@ export default function FaqSection({ faqs }: { faqs: FaqResp[] }) {
   const shown = published.filter((faq) => faq.audience === tab || faq.audience === "all");
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-4 py-14 sm:px-6">
-      <Column className="gap-5">
-        <Column className="gap-1.5 text-center">
-          <h2 className="font-display text-2xl font-extrabold text-ink-1 sm:text-3xl">
-            Questions we are asked
+    <section className="s-section pt-0" aria-labelledby="faq-heading">
+      <div className="s-wrap s-faq">
+        <div>
+          <span className="eyebrow eyebrow-rule">Questions</span>
+          <h2 id="faq-heading" className="s-display s-h2 mt-4 text-ink-1">
+            <Accent text="Questions we are asked." />
           </h2>
-          <p className="text-base text-ink-2">
-            If yours is not here, the office will answer it on the phone.
-          </p>
-        </Column>
+          {aside}
+        </div>
 
-        {audiences.filter((a) => a !== "all").length > 1 ? (
-          <Row className="flex-wrap justify-center gap-1.5 rounded-xl bg-surface-2 p-1">
-            {audiences.filter((a) => a !== "all").map((audience) => (
-              <button
-                key={audience}
-                type="button"
-                onClick={() => setTab(audience)}
-                className={cn(
-                  "rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors",
-                  tab === audience
-                    ? "bg-surface text-ink-1 shadow-[var(--shadow-card)]"
-                    : "text-ink-3",
-                )}
-              >
-                {LABELS[audience] ?? audience}
-              </button>
-            ))}
-          </Row>
-        ) : null}
+        <div>
+          {tabs.length > 1 ? (
+            <div className="seg mb-5" role="group" aria-label="Questions for">
+              {tabs.map((audience) => (
+                <button
+                  key={audience}
+                  type="button"
+                  aria-pressed={tab === audience}
+                  onClick={() => setTab(audience)}
+                >
+                  {LABELS[audience] ?? audience}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-        <Column className="gap-2">
-          {shown.map((faq) => (
-            <details key={faq.id} className="card group p-4">
-              <summary className="cursor-pointer list-none font-display text-base font-bold text-ink-1 marker:content-['']">
-                <Row className="items-start justify-between gap-3">
+          <div>
+            {shown.map((faq, index) => (
+              <details key={faq.id} className="s-qa" open={index === 0}>
+                <summary>
                   <span className="min-w-0">{faq.question}</span>
-                  <span
-                    aria-hidden
-                    className="shrink-0 text-ink-3 transition-transform group-open:rotate-45"
-                  >
-                    +
-                  </span>
-                </Row>
-              </summary>
-              <p className="whitespace-pre-line pt-2.5 text-sm leading-relaxed text-ink-2">
-                {faq.answer}
-              </p>
-            </details>
-          ))}
-        </Column>
-      </Column>
+                  <span aria-hidden className="s-pm" />
+                </summary>
+                <p>{faq.answer}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </div>
     </section>
   );
 }

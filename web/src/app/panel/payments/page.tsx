@@ -1,19 +1,23 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "react-toastify";
 
 import { StatusChip } from "@/components/billing/BillingPage";
-import Column from "@/components/common/Column";
+import Avatar from "@/components/common/Avatar";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import Field from "@/components/common/Field";
 import Pager from "@/components/common/Pager";
-import Row from "@/components/common/Row";
+import Segmented from "@/components/common/Segmented";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
-import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
 import { queryClient } from "@/queryClient";
 import type { OrderPanel } from "@/networking/types";
+
+import { SearchField, TableCard, Toolbar } from "../_components/office";
 
 /**
  * The ledger. Every attempt to pay, successful or not.
@@ -24,7 +28,9 @@ import type { OrderPanel } from "@/networking/types";
  * wording in it. That wording is staff-only — the payer's screen never shows
  * it, which is why this page exists rather than reusing theirs.
  */
-const TABS = [
+type Tab = "" | "paid" | "created" | "failed" | "refunded";
+
+const TABS: { value: Tab; label: string }[] = [
   { value: "", label: "All" },
   { value: "paid", label: "Paid" },
   { value: "created", label: "Awaiting" },
@@ -32,10 +38,14 @@ const TABS = [
   { value: "refunded", label: "Refunded" },
 ];
 
+const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+
 export default function PanelPayments() {
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<Tab>("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [refunding, setRefunding] = useState<OrderPanel | null>(null);
+  const closeRefund = useCallback(() => setRefunding(null), []);
 
   const payments = useQuery({
     queryKey: ["panel", "payments", { status, q, page }],
@@ -49,40 +59,33 @@ export default function PanelPayments() {
 
   return (
     <>
-      <Row className="flex-wrap items-center justify-between gap-3">
-        <Row className="flex-wrap gap-1.5 rounded-xl bg-surface-2 p-1">
-          {TABS.map((tab) => (
-            <button
-              key={tab.label}
-              type="button"
-              onClick={() => { setStatus(tab.value); setPage(1); }}
-              className={cn(
-                "rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors",
-                status === tab.value ? "bg-surface text-ink-1 shadow-[var(--shadow-card)]" : "text-ink-3",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </Row>
-        <input
-          value={q}
-          onChange={(event) => { setQ(event.target.value); setPage(1); }}
-          placeholder="Receipt number or mobile"
-          aria-label="Search payments"
-          className="field w-auto min-w-[200px] py-1.5 text-sm"
-        />
-      </Row>
+      <PageHeader title="Payments" sub="Every checkout, whether or not it finished." />
 
-      {/* Net of refunds, and only for the page on screen — this is a reading
-          aid for whoever is looking at these rows, not an accounting total.
-          The real figure comes out of Razorpay's own settlement report. */}
-      {takenPaise > 0 ? (
-        <p className="text-sm text-ink-3">
-          <b className="text-ink-1">₹{(takenPaise / 100).toLocaleString("en-IN")}</b> on this page,
-          after refunds.
-        </p>
-      ) : null}
+      <div className="flex flex-col gap-4">
+        <Segmented
+          label="Status"
+          options={TABS.map((tab) => ({ ...tab, count: tab.value === status ? payments.data?.count : null }))}
+          value={status}
+          onChange={(value) => { setStatus(value); setPage(1); }}
+        />
+        <Toolbar className="justify-between">
+          <SearchField
+            value={q}
+            onChange={(value) => { setQ(value); setPage(1); }}
+            placeholder="Receipt number or mobile"
+            label="Search payments"
+          />
+          {/* Net of refunds, and only for the page on screen — this is a reading
+              aid for whoever is looking at these rows, not an accounting total.
+              The real figure comes out of Razorpay's own settlement report. */}
+          {takenPaise > 0 ? (
+            <p className="text-sm text-ink-2">
+              <b className="font-display text-lg font-semibold text-ink-1 tabular-nums">{rupees(takenPaise)}</b>{" "}
+              on this page, after refunds
+            </p>
+          ) : null}
+        </Toolbar>
+      </div>
 
       <QueryState
         isLoading={payments.isLoading}
@@ -91,29 +94,105 @@ export default function PanelPayments() {
         emptyTitle="No payments"
         emptyHint="Nothing matches that. Payments appear here the moment someone opens a checkout, whether or not they finish it."
       >
-        <Column className="gap-2.5">
-          {rows.map((row) => (
-            <PaymentRow key={row.id} order={row} />
-          ))}
-          <Pager page={page} count={payments.data?.count ?? 0} onChange={setPage} />
-        </Column>
+        <TableCard>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Who</th>
+                <th>Plan</th>
+                <th>Receipt</th>
+                <th className="text-right">Amount</th>
+                <th>Status</th>
+                <th><span className="sr-only">Refund</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((order) => (
+                <PaymentRow key={order.id} order={order} onRefund={() => setRefunding(order)} />
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+        <Pager page={page} count={payments.data?.count ?? 0} onChange={setPage} />
       </QueryState>
+
+      {refunding ? <RefundDialog order={refunding} onClose={closeRefund} /> : null}
     </>
   );
 }
 
-function PaymentRow({ order }: { order: OrderPanel }) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-
+function PaymentRow({ order, onRefund }: { order: OrderPanel; onRefund: () => void }) {
   const left = order.amount_paise - order.refunded_paise;
   const refundable = order.status === "paid" && left > 0;
+  const name = order.user_name || "Unnamed";
+
+  return (
+    <tr>
+      <td>
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar name={name} size="sm" />
+          <div className="min-w-0">
+            <span className="block font-bold text-ink-1">{name}</span>
+            <span className="block text-[12.5px] text-ink-3 tabular-nums">+91 {order.user_phone}</span>
+          </div>
+        </div>
+      </td>
+      <td data-label="Plan">{order.plan_name}</td>
+      <td data-label="Receipt">
+        <span className="min-w-0 text-right min-[760px]:text-left">
+          <span className={order.receipt_no ? "block font-semibold text-ink-1 tabular-nums" : "block text-ink-3"}>
+            {order.receipt_no || "No receipt"}
+          </span>
+          <span className="block text-[12.5px] text-ink-3 tabular-nums">
+            {order.paid_at
+              ? new Date(order.paid_at).toLocaleString("en-IN", {
+                  day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+                })
+              : `opened ${new Date(order.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}
+            {order.method ? ` · ${order.method.toUpperCase()}` : ""}
+          </span>
+          {/* Razorpay's own words. Staff only — this is the line that answers
+              "I definitely paid" on the telephone. */}
+          {order.failure_reason ? (
+            <span className="block text-[12.5px] font-semibold text-bad">{order.failure_reason}</span>
+          ) : null}
+          {order.refunded_paise > 0 ? (
+            <span className="block text-[12.5px] text-ink-3">
+              {rupees(order.refunded_paise)} refunded
+              {order.refunded_by_name ? ` by ${order.refunded_by_name}` : ""}
+              {order.refund_reason ? ` — ${order.refund_reason}` : ""}
+            </span>
+          ) : null}
+        </span>
+      </td>
+      <td data-label="Amount" className="min-[760px]:text-right">
+        <b className="font-display text-[1.05rem] font-semibold text-ink-1 tabular-nums">₹{order.amount_rupees}</b>
+      </td>
+      <td data-label="Status">
+        <StatusChip status={order.status} />
+      </td>
+      <td className="min-[760px]:text-right">
+        {refundable ? (
+          <button type="button" onClick={onRefund} className="btn btn-ghost btn-sm">
+            Refund this
+          </button>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+/** A refund cannot be taken back, and it is recorded against the name of the
+ *  person who pressed it — so it asks, and it asks why. */
+function RefundDialog({ order, onClose }: { order: OrderPanel; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const left = order.amount_paise - order.refunded_paise;
 
   const refund = useMutation({
     mutationFn: () => ApiController.panelRefund(order.id, { reason }),
     onSuccess: async () => {
       toast.success("Refunded.");
-      setOpen(false);
+      onClose();
       await queryClient.invalidateQueries({ queryKey: ["panel", "payments"] });
     },
     onError: (error: unknown) =>
@@ -125,95 +204,30 @@ function PaymentRow({ order }: { order: OrderPanel }) {
   });
 
   return (
-    <Column className="card gap-2.5 p-4">
-      <Row className="flex-wrap items-start justify-between gap-3">
-        <Column className="min-w-0 flex-1 gap-0.5">
-          <span className="truncate font-display text-sm font-bold text-ink-1">
-            {order.user_name || "Unnamed"} · {order.user_phone}
-          </span>
-          <span className="text-sm text-ink-2">{order.plan_name}</span>
-          <span className="text-xs text-ink-3">
-            {order.receipt_no || "No receipt"}
-            {order.paid_at
-              ? ` · ${new Date(order.paid_at).toLocaleString("en-IN", {
-                  day: "numeric", month: "short", year: "numeric",
-                  hour: "numeric", minute: "2-digit",
-                })}`
-              : ` · opened ${new Date(order.created_at).toLocaleDateString("en-IN", {
-                  day: "numeric", month: "short",
-                })}`}
-            {order.method ? ` · ${order.method.toUpperCase()}` : ""}
-          </span>
-        </Column>
-        <Column className="shrink-0 items-end gap-1.5">
-          <span className="font-display text-lg font-extrabold text-ink-1">
-            ₹{order.amount_rupees}
-          </span>
-          <StatusChip status={order.status} />
-        </Column>
-      </Row>
-
-      {/* Razorpay's own words. Staff only — this is the line that answers
-          "I definitely paid" on the telephone. */}
-      {order.failure_reason ? (
-        <p className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad">
-          {order.failure_reason}
-        </p>
-      ) : null}
-
-      {order.refunded_paise > 0 ? (
-        <p className="text-xs text-ink-3">
-          ₹{(order.refunded_paise / 100).toLocaleString("en-IN")} refunded
-          {order.refunded_by_name ? ` by ${order.refunded_by_name}` : ""}
-          {order.refund_reason ? ` — ${order.refund_reason}` : ""}
-        </p>
-      ) : null}
-
-      {refundable ? (
-        open ? (
-          <Column className="gap-2 rounded-xl border border-line p-3">
-            <label htmlFor={`reason-${order.id}`} className="label">
-              Why is this being refunded?
-            </label>
+    <ConfirmDialog
+      title={`Refund ${rupees(left)}?`}
+      body={
+        <div className="flex flex-col gap-4">
+          <p>
+            {order.user_name || "This person"} · {order.plan_name}
+            {order.receipt_no ? ` · ${order.receipt_no}` : ""}. The money goes back the way it came,
+            and this cannot be undone from here.
+          </p>
+          <Field label="Why is this being refunded?" hint="Recorded against your name.">
             <input
-              id={`reason-${order.id}`}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Recorded against your name"
+              placeholder="Paid twice by mistake"
               className="field"
             />
-            <Row className="flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => refund.mutate()}
-                disabled={refund.isPending}
-                className="btn btn-accent"
-              >
-                {refund.isPending
-                  ? "Refunding…"
-                  : `Refund ₹${(left / 100).toLocaleString("en-IN")}`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="btn btn-ghost px-3 py-2 text-sm"
-              >
-                Cancel
-              </button>
-            </Row>
-          </Column>
-        ) : (
-          <Row>
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="btn btn-ghost px-3 py-2 text-sm"
-            >
-              Refund this
-            </button>
-          </Row>
-        )
-      ) : null}
-    </Column>
+          </Field>
+        </div>
+      }
+      confirmLabel={refund.isPending ? "Refunding…" : `Refund ${rupees(left)}`}
+      onConfirm={() => refund.mutate()}
+      onCancel={onClose}
+      tone="danger"
+      busy={refund.isPending}
+    />
   );
 }

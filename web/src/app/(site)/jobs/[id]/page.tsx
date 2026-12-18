@@ -1,10 +1,9 @@
-import { ArrowLeftIcon, CheckIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, CheckIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import Avatar from "@/components/common/Avatar";
 import { serverGet } from "@/networking/server";
 import type { VacancyDetail } from "@/networking/types";
 
@@ -15,6 +14,10 @@ import type { VacancyDetail } from "@/networking/types";
  * on this site — it goes into WhatsApp groups. A page also gets its own title,
  * description and JobPosting structured data, which is how it appears in Google's
  * jobs results at all.
+ *
+ * Laid out from the prototype's drawer: the facts with the qualification first,
+ * the post itself, what happens after you apply, and the apply panel — sticky
+ * beside the content on a desktop, a sticky bar at the foot on a phone.
  */
 export async function generateMetadata({
   params,
@@ -33,106 +36,186 @@ export async function generateMetadata({
   };
 }
 
+function formatDate(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
 export default async function VacancyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const vacancy = await serverGet<VacancyDetail>(`/v1/public/vacancies/${id}/`, { revalidate: 60 });
   if (!vacancy) notFound();
 
+  const applyHref = `/login?as=teacher&next=/teacher/vacancies/${vacancy.id}`;
+  const disclosed = Boolean(vacancy.salary_min_lpa) && !/^not\b/i.test(vacancy.salary);
+  const posted = formatDate(vacancy.published_at);
+  const closes = formatDate(vacancy.closes_on);
+  const where = [vacancy.city, vacancy.locality].filter(Boolean).join(", ");
+
   return (
-    <Column className="mx-auto w-full max-w-4xl gap-7 px-4 py-8 sm:px-6 sm:py-12">
-      <Link href="/jobs" className="flex w-fit items-center gap-1.5 text-sm font-semibold text-ink-3 hover:text-accent">
-        <ArrowLeftIcon aria-hidden className="h-4 w-4" />
-        All vacancies
-      </Link>
+    <div className="s-wrap pt-9 sm:pt-12">
+      <nav className="s-crumbs" aria-label="Breadcrumb">
+        <Link href="/">Home</Link>
+        <span aria-hidden>/</span>
+        <Link href="/jobs">Teaching jobs</Link>
+        <span aria-hidden>/</span>
+        <span aria-current="page" className="min-w-0 truncate">{vacancy.title}</span>
+      </nav>
 
-      <Column className="card gap-5 p-5 sm:p-7">
-        <Row className="items-start gap-4">
-          {vacancy.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={vacancy.logo} alt="" className="h-14 w-14 rounded-xl border border-line object-contain" />
-          ) : (
-            <span
-              aria-hidden
-              className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-deep text-sm font-bold tracking-wide text-deep-ink"
-            >
-              {vacancy.initials}
-            </span>
-          )}
-          <Column className="min-w-0 gap-1.5">
-            <Row className="flex-wrap items-center gap-2">
-              <h1 className="font-display text-xl font-extrabold text-ink-1 sm:text-3xl">{vacancy.title}</h1>
-              {vacancy.is_new ? <span className="chip chip-accent">New</span> : null}
-            </Row>
-            <p className="text-[15px] text-ink-2">
-              {vacancy.institution} · {vacancy.city}
-              {vacancy.locality ? `, ${vacancy.locality}` : ""}
-            </p>
-          </Column>
-        </Row>
+      <div className="s-detail mt-7">
+        <article className="min-w-0">
+          <div className="flex items-center gap-3">
+            {vacancy.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={vacancy.logo} alt="" className="h-[46px] w-[46px] shrink-0 rounded-[13px] border border-line bg-surface object-contain" />
+            ) : (
+              <Avatar
+                name={vacancy.institution || vacancy.title}
+                initials={vacancy.initials}
+                square
+                className="h-[46px] w-[46px] rounded-[13px] text-[15px]"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="text-[15px] font-bold leading-[1.3] text-ink-1">{vacancy.institution}</p>
+              <p className="text-[13.5px] font-medium text-ink-3">
+                {[where, vacancy.board_label, posted ? `Posted ${posted}` : ""].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+          </div>
 
-        {/* Qualification above salary — the first thing that disqualifies
-            someone goes first. */}
-        <Column className="gap-3 rounded-xl bg-surface-2 p-4">
-          {vacancy.qualification ? (
-            <Row className="flex-wrap items-baseline justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wide text-ink-3">Qualification</span>
-              <span className="text-[15px] font-bold text-ink-1">{vacancy.qualification}</span>
-            </Row>
+          <h1 className="s-display mt-5">{vacancy.title}</h1>
+
+          <div className="mt-3.5 flex flex-wrap gap-1.5">
+            {vacancy.is_urgent ? <span className="chip chip-bad chip-dot">Urgent</span> : null}
+            {vacancy.is_new ? <span className="chip chip-ok chip-dot">New</span> : null}
+            {vacancy.post_label ? <span className="chip">{vacancy.post_label}</span> : null}
+            {vacancy.subject ? <span className="chip">{vacancy.subject}</span> : null}
+            {vacancy.institution_label ? <span className="chip">{vacancy.institution_label}</span> : null}
+          </div>
+
+          {/* Qualification above salary — the first thing that disqualifies
+              someone goes first. */}
+          <dl className="kv mt-6">
+            {vacancy.qualification ? (
+              <div className="kv-full kv-hl s-kv-qual">
+                <dt>Qualification required</dt>
+                <dd>{vacancy.qualification}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Salary</dt>
+              <dd className={disclosed ? "tabular-nums" : "text-ink-3"}>{vacancy.salary}</dd>
+              {vacancy.salary_note ? <p className="mt-1 text-xs font-medium text-ink-3">{vacancy.salary_note}</p> : null}
+            </div>
+            <div>
+              <dt>Experience</dt>
+              <dd>{vacancy.experience_label || "—"}</dd>
+            </div>
+            <div>
+              <dt>Classes</dt>
+              <dd>{vacancy.grades || "—"}</dd>
+            </div>
+            <div>
+              <dt>Openings</dt>
+              <dd className="tabular-nums">{vacancy.openings}</dd>
+            </div>
+            {vacancy.board_label ? (
+              <div>
+                <dt>Board</dt>
+                <dd>{vacancy.board_label}</dd>
+              </div>
+            ) : null}
+            <div className={vacancy.board_label ? undefined : "kv-full"}>
+              <dt>Location</dt>
+              <dd>{[where, vacancy.state].filter(Boolean).join(", ")}</dd>
+            </div>
+          </dl>
+
+          {vacancy.description ? (
+            <section className="s-dsec">
+              <h2>About the post</h2>
+              <p>{vacancy.description}</p>
+            </section>
           ) : null}
-          <Row className="flex-wrap items-baseline justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wide text-ink-3">Salary</span>
-            <span className="text-[15px] font-bold text-accent">
-              {vacancy.salary}
-              {vacancy.salary_note ? (
-                <span className="pl-2 text-xs font-medium text-ink-3">{vacancy.salary_note}</span>
-              ) : null}
-            </span>
-          </Row>
-          <Row className="flex-wrap items-baseline justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wide text-ink-3">Experience</span>
-            <span className="text-[15px] font-semibold text-ink-1">{vacancy.experience_label}</span>
-          </Row>
-        </Column>
 
-        <Row className="flex-wrap gap-2">
-          <span className="chip">{vacancy.post_label}</span>
-          {vacancy.subject ? <span className="chip">{vacancy.subject}</span> : null}
-          {vacancy.grades ? <span className="chip">Classes {vacancy.grades}</span> : null}
-          {vacancy.board_label ? <span className="chip">{vacancy.board_label}</span> : null}
-          <span className="chip">{vacancy.institution_label}</span>
-          {vacancy.openings > 1 ? <span className="chip">{vacancy.openings} openings</span> : null}
-        </Row>
+          {vacancy.duties?.length ? <Bullets title="What you will teach" items={vacancy.duties} /> : null}
+          {vacancy.requirements?.length ? <Bullets title="What they are looking for" items={vacancy.requirements} /> : null}
 
-        <Row className="flex-col gap-2.5 sm:flex-row">
-          <Link href={`/login?as=teacher&next=/teacher/vacancies/${vacancy.id}`} className="btn btn-accent">
-            Apply for this post
-          </Link>
-          <Link href="/register?as=teacher" className="btn btn-outline">
-            Register as a teacher
-          </Link>
-        </Row>
-      </Column>
+          {vacancy.demo_class ? (
+            <section className="s-dsec">
+              <h2>How the selection works</h2>
+              <div className="banner banner-accent">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] leading-relaxed text-ink-1">{vacancy.demo_class}</p>
+                  <p className="mt-1.5 text-sm text-ink-2">
+                    The topic and the grade are fixed in advance. You get both in the app the moment the date
+                    is set.
+                  </p>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
-      {vacancy.description ? (
-        <Column className="gap-2">
-          <h2 className="font-display text-lg font-bold text-ink-1">About the post</h2>
-          <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink-2">{vacancy.description}</p>
-        </Column>
-      ) : null}
+          <section className="s-dsec">
+            <h2>After you apply</h2>
+            <ol className="s-mini-pipe">
+              <li><i>1</i><div><b>Documents verified</b>Once, by our office — reused for every application.</div></li>
+              <li><i>2</i><div><b>Shortlist</b>You hear in the app, not by chasing the school.</div></li>
+              <li className="k"><i>3</i><div><b>Demo class</b>Topic and grade sent in advance.</div></li>
+              <li><i>4</i><div><b>Interview &amp; offer</b>We coordinate the day and the joining formalities.</div></li>
+            </ol>
+          </section>
 
-      {vacancy.duties?.length ? <Bullets title="What you will teach" items={vacancy.duties} /> : null}
-      {vacancy.requirements?.length ? <Bullets title="What they are looking for" items={vacancy.requirements} /> : null}
+          <div className="s-verified">
+            <ShieldCheckIcon aria-hidden />
+            <p>This vacancy was confirmed with {vacancy.institution} by our office before it was listed.</p>
+          </div>
 
-      {vacancy.demo_class ? (
-        <Column className="card gap-2 border-accent/30 bg-accent-soft p-5">
-          <h2 className="font-display text-lg font-bold text-ink-1">How the selection works</h2>
-          <p className="text-[15px] leading-relaxed text-ink-2">{vacancy.demo_class}</p>
-          <p className="text-sm text-ink-3">
-            The topic and the grade are fixed in advance. You get both in the app the moment the date
-            is set.
-          </p>
-        </Column>
-      ) : null}
+          {/* The phone's apply bar: sticky to the foot of the screen while the
+              vacancy is in view, and gone before the footer. */}
+          <div className="s-apply-bar mt-8">
+            <Link href={applyHref} className="btn btn-accent btn-lg">
+              Apply for this post
+              <ArrowRightIcon aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
+        </article>
+
+        <aside className="s-apply-side" aria-label="Apply">
+          <div className="s-apply">
+            <div>
+              <p className="section-label">Salary</p>
+              <p
+                className={
+                  disclosed
+                    ? "mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.02em] text-ink-1 tabular-nums"
+                    : "mt-1.5 text-base font-semibold text-ink-3"
+                }
+              >
+                {vacancy.salary}
+              </p>
+              {vacancy.salary_note ? <p className="mt-1 text-[13px] text-ink-3">{vacancy.salary_note}</p> : null}
+            </div>
+            {vacancy.qualification ? (
+              <span className="qual">{vacancy.qualification}</span>
+            ) : null}
+            <Link href={applyHref} className="btn btn-accent btn-lg w-full">
+              Apply for this post
+              <ArrowRightIcon aria-hidden className="h-4 w-4" />
+            </Link>
+            <Link href="/register?as=teacher" className="btn btn-outline w-full">
+              Register as a teacher
+            </Link>
+            <p className="text-[13px] leading-relaxed text-ink-3">
+              You apply with your profile — your verified documents go with it.
+              {closes ? <> Applications close on <b className="text-ink-2">{closes}</b>.</> : null}
+            </p>
+          </div>
+        </aside>
+      </div>
 
       {/*
         JobPosting structured data. This is what puts a vacancy into Google's jobs
@@ -184,22 +267,22 @@ export default async function VacancyPage({ params }: { params: Promise<{ id: st
           }).replace(/</g, "\\u003c"),
         }}
       />
-    </Column>
+    </div>
   );
 }
 
 function Bullets({ title, items }: { title: string; items: string[] }) {
   return (
-    <Column className="gap-3">
-      <h2 className="font-display text-lg font-bold text-ink-1">{title}</h2>
-      <Column as="ul" className="gap-2">
+    <section className="s-dsec">
+      <h2>{title}</h2>
+      <ul className="grid gap-2.5">
         {items.map((item) => (
-          <Row as="li" key={item} className="items-start gap-2.5">
-            <CheckIcon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-            <span className="text-[15px] leading-relaxed text-ink-2">{item}</span>
-          </Row>
+          <li key={item} className="flex items-start gap-2.5">
+            <CheckIcon aria-hidden className="mt-1 h-4 w-4 shrink-0 text-accent" />
+            <span className="text-[15.5px] leading-relaxed text-ink-2">{item}</span>
+          </li>
         ))}
-      </Column>
-    </Column>
+      </ul>
+    </section>
   );
 }

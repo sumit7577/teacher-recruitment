@@ -1,18 +1,19 @@
 "use client";
 
+import { CheckIcon, CreditCardIcon, DocumentTextIcon } from "@heroicons/react/24/outline";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import EmptyState from "@/components/common/EmptyState";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
 import { loadRazorpay } from "@/components/billing/razorpay";
 import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
 import { queryClient } from "@/queryClient";
-import type { Order, Plan, PlanAudience } from "@/networking/types";
+import type { Order, Plan, PlanAudience, PlanState } from "@/networking/types";
 
 /**
  * Paying, and what has been paid. One component, both workspaces.
@@ -44,6 +45,8 @@ export default function BillingPage({ role }: { role: PlanAudience }) {
     queryKey: ["pay", "orders"],
     queryFn: ApiController.getMyOrders,
   });
+
+  const me = useQuery({ queryKey: ["pay", "me"], queryFn: ApiController.getMyPlan });
 
   const verify = useMutation({
     mutationFn: ApiController.verifyPayment,
@@ -111,116 +114,165 @@ export default function BillingPage({ role }: { role: PlanAudience }) {
   };
 
   const rows = orders.data?.results ?? [];
+  const current = me.data?.subscribed ? me.data.plan_code : "";
 
   return (
     <>
-      <CurrentPlan />
+      <PageHeader
+        title="Payments"
+        sub={
+          role === "teacher"
+            ? "Your plan decides how many people you can connect with. Applying for vacancies is always free."
+            : undefined
+        }
+      />
 
-      <QueryState
-        isLoading={plans.isLoading}
-        error={plans.error}
-        isEmpty={(plans.data ?? []).length === 0}
-        emptyTitle="Nothing to pay for"
-        emptyHint="There is nothing on your account to pay for at the moment. If you were expecting a fee here, call the office."
-      >
-        <Column className="gap-2.5">
-          {(plans.data ?? []).map((plan) => (
-            <Column key={plan.id} className="card gap-3 p-4 sm:p-5">
-              <Row className="flex-wrap items-start justify-between gap-3">
-                <Column className="min-w-0 flex-1 gap-0.5">
-                  <h2 className="font-display text-base font-bold text-ink-1">{plan.name}</h2>
-                  {plan.description ? (
-                    <p className="text-sm text-ink-2">{plan.description}</p>
-                  ) : null}
-                  <Row className="flex-wrap gap-1.5 pt-1">
-                    {plan.grants_days ? (
-                      <span className="chip">{plan.grants_days} days</span>
-                    ) : null}
-                    {plan.grants_vacancies ? (
-                      <span className="chip">{plan.grants_vacancies} vacancies</span>
-                    ) : null}
-                    {plan.unlimited_interests ? (
-                      <span className="chip chip-ok">Unlimited connections</span>
-                    ) : plan.grants_interests ? (
-                      <span className="chip">{plan.grants_interests} connections</span>
-                    ) : null}
-                    {plan.verifies_account ? (
-                      <span className="chip">Account verified</span>
-                    ) : null}
-                    {plan.interval !== "once" ? (
-                      <span className="chip">
-                        {plan.interval === "monthly" ? "Every month" : "Every year"}
-                      </span>
-                    ) : (
-                      <span className="chip">One-time</span>
-                    )}
-                  </Row>
-                </Column>
-                <Column className="shrink-0 items-end gap-2">
-                  <span className="font-display text-xl font-extrabold text-ink-1">
-                    ₹{plan.amount_rupees}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => pay(plan)}
-                    disabled={busy !== null || verify.isPending}
-                    className="btn btn-accent"
-                  >
-                    {busy === plan.code ? "Opening…" : "Pay now"}
-                  </button>
-                </Column>
-              </Row>
-            </Column>
-          ))}
-        </Column>
+      {me.data ? <CurrentPlan data={me.data} /> : null}
+
+      <QueryState isLoading={plans.isLoading} error={plans.error}>
+        {(plans.data ?? []).length ? (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {(plans.data ?? []).map((plan) => (
+              <PlanCard
+                key={plan.id}
+                plan={plan}
+                current={plan.code === current}
+                busy={busy === plan.code}
+                disabled={busy !== null || verify.isPending}
+                onPay={() => pay(plan)}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={CreditCardIcon}
+            title="Nothing to pay for"
+            hint="There is nothing on your account to pay for at the moment. If you were expecting a fee here, call the office."
+          />
+        )}
       </QueryState>
 
-      <Column className="card gap-3 p-4 sm:p-5">
-        <Column className="gap-0.5">
-          <h2 className="font-display text-base font-bold text-ink-1">Your payments</h2>
-          <p className="text-sm text-ink-3">
+      <section className="card overflow-hidden">
+        <div className="px-5 pt-[18px] pb-3">
+          <h2 className="font-sans text-[15.5px] font-bold tracking-normal text-ink-1">Your payments</h2>
+          <p className="mt-0.5 text-[13.5px] text-ink-3">
             Every attempt is listed, including ones that did not go through.
             Receipts are emailed as soon as a payment clears.
           </p>
-        </Column>
+        </div>
 
-        <QueryState
-          isLoading={orders.isLoading}
-          error={orders.error}
-          isEmpty={rows.length === 0}
-          emptyTitle="Nothing yet"
-          emptyHint="Payments you make will be listed here with their receipt numbers."
-        >
-          <Column className="gap-2">
-            {rows.map((order) => (
-              <Row
-                key={order.id}
-                className="flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3"
-              >
-                <Column className="min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-sm font-semibold text-ink-1">
-                    {order.plan_name}
-                  </span>
-                  <span className="text-xs text-ink-3">
-                    {order.receipt_no || "No receipt — not paid"}
-                    {order.paid_at
-                      ? ` · ${new Date(order.paid_at).toLocaleDateString("en-IN", {
+        <QueryState isLoading={orders.isLoading} error={orders.error}>
+          {rows.length ? (
+            <div className="border-t border-line">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Plan</th>
+                    <th>Receipt</th>
+                    <th>Date</th>
+                    <th>Method</th>
+                    <th className="text-right">Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((order) => (
+                    <tr key={order.id}>
+                      <td className="font-bold text-ink-1">{order.plan_name}</td>
+                      <td data-label="Receipt" className="text-ink-3">{order.receipt_no || "No receipt — not paid"}</td>
+                      <td data-label="Date" className="tabular-nums">
+                        {new Date(order.paid_at ?? order.created_at).toLocaleDateString("en-IN", {
                           day: "numeric", month: "short", year: "numeric",
-                        })}`
-                      : ""}
-                    {order.method ? ` · ${order.method.toUpperCase()}` : ""}
-                  </span>
-                </Column>
-                <Row className="shrink-0 items-center gap-2">
-                  <span className="text-sm font-semibold text-ink-1">₹{order.amount_rupees}</span>
-                  <StatusChip status={order.status} />
-                </Row>
-              </Row>
-            ))}
-          </Column>
+                        })}
+                      </td>
+                      <td data-label="Method">{order.method ? order.method.toUpperCase() : "—"}</td>
+                      <td data-label="Amount" className="font-bold tabular-nums min-[760px]:text-right">₹{order.amount_rupees}</td>
+                      <td data-label="Status"><StatusChip status={order.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState
+              bare
+              icon={DocumentTextIcon}
+              title="Nothing yet"
+              hint="Payments you make will be listed here with their receipt numbers."
+            />
+          )}
         </QueryState>
-      </Column>
+      </section>
     </>
+  );
+}
+
+/** What a plan buys, as the short lines a person compares plans by. */
+function features(plan: Plan): string[] {
+  const lines: string[] = [];
+  if (plan.grants_days) lines.push(`${plan.grants_days} days`);
+  if (plan.grants_vacancies) lines.push(`${plan.grants_vacancies} vacancies`);
+  if (plan.unlimited_interests) lines.push("Unlimited connections");
+  else if (plan.grants_interests) lines.push(`${plan.grants_interests} connections`);
+  if (plan.verifies_account) lines.push("Account verified");
+  lines.push(plan.interval === "monthly" ? "Every month" : plan.interval === "yearly" ? "Every year" : "One-time");
+  return lines;
+}
+
+function PlanCard({
+  plan, current, busy, disabled, onPay,
+}: {
+  plan: Plan;
+  current: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onPay: () => void;
+}) {
+  const per = plan.interval === "monthly" ? "a month" : plan.interval === "yearly" ? "a year" : "one-time";
+  return (
+    <section
+      className={cn(
+        "relative flex flex-col gap-4 rounded-3xl border p-6",
+        current ? "border-transparent bg-deep text-white shadow-[var(--shadow-card)]" : "border-line bg-surface",
+      )}
+    >
+      {current ? (
+        <span className="absolute -top-3 right-5 rounded-full bg-accent px-3 py-1.5 text-[11.5px] font-bold uppercase tracking-[0.06em] text-white">
+          Your plan
+        </span>
+      ) : null}
+      <h2
+        className={cn(
+          "font-sans text-[13px] font-bold uppercase tracking-[0.1em]",
+          current ? "text-[color-mix(in_oklab,var(--accent)_70%,#fff)]" : "text-ink-3",
+        )}
+      >
+        {plan.name}
+      </h2>
+      <p className="font-display text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums">
+        ₹{plan.amount_rupees}
+        <small className={cn("ml-1 font-sans text-sm font-semibold tracking-normal", current ? "text-white/60" : "text-ink-3")}>
+          {per}
+        </small>
+      </p>
+      {plan.description ? (
+        <p className={cn("text-sm", current ? "text-white/80" : "text-ink-2")}>{plan.description}</p>
+      ) : null}
+      <ul className="grid gap-2.5 text-sm">
+        {features(plan).map((line) => (
+          <li key={line} className="flex items-start gap-2.5">
+            <CheckIcon
+              aria-hidden
+              className={cn("mt-px h-[18px] w-[18px] shrink-0", current ? "text-[color-mix(in_oklab,var(--accent)_70%,#fff)]" : "text-ok")}
+            />
+            {line}
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onPay} disabled={disabled} className="btn btn-accent mt-auto w-full">
+        {busy ? "Opening…" : "Pay now"}
+      </button>
+    </section>
   );
 }
 
@@ -236,7 +288,7 @@ export function StatusChip({ status }: { status: Order["status"] }) {
   return (
     <span
       className={cn(
-        "chip",
+        "chip chip-dot",
         status === "paid" && "chip-ok",
         status === "failed" && "chip-bad",
         status === "created" && "chip-warn",
@@ -256,11 +308,8 @@ export function StatusChip({ status }: { status: Order["status"] }) {
  * announcing "0 connections remaining" would be a paywall we are not actually
  * enforcing — see `payments/access.py`.
  */
-function CurrentPlan() {
-  const state = useQuery({ queryKey: ["pay", "me"], queryFn: ApiController.getMyPlan });
-  const data = state.data;
-
-  if (!data || !data.gated) return null;
+function CurrentPlan({ data }: { data: PlanState }) {
+  if (!data.gated) return null;
 
   const left = data.unlimited_interests ? "Unlimited" : data.interests_left ?? 0;
   const expires = data.expires_at
@@ -270,44 +319,43 @@ function CurrentPlan() {
     : null;
 
   return (
-    <Column
+    <section
       className={cn(
-        "card gap-3 p-4 sm:p-5",
-        data.subscribed ? "border-ok/30 bg-ok-soft/40" : "",
+        "card flex flex-wrap items-center gap-5 p-[22px]",
+        data.subscribed && "border-[color-mix(in_oklab,var(--ok)_25%,transparent)] bg-ok-soft",
       )}
     >
-      <Row className="flex-wrap items-start justify-between gap-3">
-        <Column className="gap-0.5">
-          <span className="label">Your plan</span>
-          <h2 className="font-display text-base font-bold text-ink-1">
-            {data.subscribed ? data.plan_name : "No plan yet"}
-          </h2>
-          <p className="text-sm text-ink-2">
-            {data.subscribed
-              ? expires
-                ? `Active until ${expires}.`
-                : "Active."
-              : "Choose one below to start connecting with people here."}
-          </p>
-        </Column>
-        {data.subscribed ? (
-          <Column className="shrink-0 items-end gap-0.5">
-            <span className="font-display text-xl font-extrabold text-ink-1">{left}</span>
-            <span className="text-xs text-ink-3">
-              {data.unlimited_interests ? "connections" : "connections left"}
-            </span>
-          </Column>
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="section-label">Your plan</p>
+        <h2 className="mt-2 font-display text-[30px] font-semibold leading-tight text-ink-1">
+          {data.subscribed ? data.plan_name : "No plan yet"}
+        </h2>
+        <p className="mt-1 text-ink-2">
+          {data.subscribed
+            ? expires
+              ? `Active until ${expires}.`
+              : "Active."
+            : "Choose one below to start connecting with people here."}
+        </p>
+        {data.subscribed && data.account_verified ? (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <span className="chip chip-dot chip-ok">Account verified</span>
+            {data.interests_used ? (
+              <span className="chip chip-outline tabular-nums">{data.interests_used} used so far</span>
+            ) : null}
+          </div>
         ) : null}
-      </Row>
-
-      {data.subscribed && data.account_verified ? (
-        <Row className="flex-wrap gap-1.5">
-          <span className="chip chip-ok">Account verified</span>
-          {data.interests_used ? (
-            <span className="chip">{data.interests_used} used so far</span>
-          ) : null}
-        </Row>
+      </div>
+      {data.subscribed ? (
+        <div className="text-right">
+          <p className="font-display text-[52px] font-semibold leading-none tracking-[-0.03em] text-ink-1 tabular-nums">
+            {left}
+          </p>
+          <p className="mt-1 text-[13px] font-semibold text-ink-3">
+            {data.unlimited_interests ? "connections" : "connections left"}
+          </p>
+        </div>
       ) : null}
-    </Column>
+    </section>
   );
 }

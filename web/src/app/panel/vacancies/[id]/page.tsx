@@ -1,17 +1,16 @@
 "use client";
 
-import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
 import Field from "@/components/common/Field";
-import Row from "@/components/common/Row";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
 import VacancyForm, { draftFrom, toPayload, type VacancyDraft } from "@/components/workspace/VacancyForm";
+import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
 import { queryClient } from "@/queryClient";
@@ -44,6 +43,8 @@ export default function PanelVacancyEdit() {
     setLoadedId(vacancy.data.id);
   }
 
+  const live = Boolean(vacancy.data?.published_at) && ["live", "shortlisting"].includes(vacancy.data?.status ?? "");
+
   const save = useMutation({
     mutationFn: () => ApiController.panelUpdateVacancy(id, toPayload(draft as VacancyDraft)),
     onSuccess: () => {
@@ -71,22 +72,22 @@ export default function PanelVacancyEdit() {
     <QueryState isLoading={vacancy.isLoading} error={vacancy.error} loadingLabel="Loading the vacancy">
       {vacancy.data && draft ? (
         <>
-          <Row className="flex-wrap items-center justify-between gap-3">
-            <Link
-              href="/panel/vacancies"
-              className="flex items-center gap-1.5 text-sm font-semibold text-ink-3 hover:text-accent"
-            >
-              <ArrowLeftIcon aria-hidden className="h-4 w-4" />
-              All vacancies
-            </Link>
-            <Row className="items-center gap-2">
-              <span className="chip">{vacancy.data.status_label}</span>
-              <span className="chip">{vacancy.data.view_count} views</span>
-              <Link href={`/panel/applications?vacancy=${id}`} className="btn btn-outline text-sm">
-                {vacancy.data.applications_count} applicants
-              </Link>
-            </Row>
-          </Row>
+          <PageHeader
+            back={{ href: "/panel/vacancies", label: "All vacancies" }}
+            title={vacancy.data.title}
+            sub={`${vacancy.data.institution} · ${vacancy.data.city}`}
+            actions={
+              <>
+                <span className={cn("chip chip-dot", live ? "chip-ok" : vacancy.data.status === "draft" || vacancy.data.status === "pending_review" ? "chip-warn" : undefined)}>
+                  {live ? "Live" : vacancy.data.status_label}
+                </span>
+                <span className="chip tabular-nums">{vacancy.data.view_count} views</span>
+                <Link href={`/panel/applications?vacancy=${id}`} className="btn btn-outline btn-sm tabular-nums">
+                  {vacancy.data.applications_count} applicants
+                </Link>
+              </>
+            }
+          />
 
           <VacancyForm
             draft={draft}
@@ -95,39 +96,45 @@ export default function PanelVacancyEdit() {
             institutionName={vacancy.data.institution}
             institutionInitials={vacancy.data.initials}
             showInstitutionType
+            after={
+              <>
+                <section className="card flex flex-col gap-3 p-5 sm:p-7">
+                  <Field label="The office's note" hint="Never shown to the teacher or the institution.">
+                    <textarea
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      rows={3}
+                      className="field resize-y"
+                    />
+                  </Field>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => saveNote.mutate()}
+                      disabled={saveNote.isPending || note === vacancy.data.internal_note}
+                      className="btn btn-outline btn-sm"
+                    >
+                      Save the note
+                    </button>
+                  </div>
+                </section>
+
+                <div className="savebar">
+                  <span className="text-[13px] text-ink-3">
+                    Saving does not notify anyone — publishing is its own button on the list.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => save.mutate()}
+                    disabled={save.isPending}
+                    className="btn btn-accent"
+                  >
+                    {save.isPending ? "Saving…" : "Save changes"}
+                  </button>
+                </div>
+              </>
+            }
           />
-
-          <Column className="card gap-3 p-4 sm:p-5">
-            <Field label="The office's note" hint="Never shown to the teacher or the institution.">
-              <textarea
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                rows={3}
-                className="field resize-y"
-              />
-            </Field>
-            <Row className="justify-end">
-              <button
-                type="button"
-                onClick={() => saveNote.mutate()}
-                disabled={saveNote.isPending}
-                className="btn btn-outline text-sm"
-              >
-                Save the note
-              </button>
-            </Row>
-          </Column>
-
-          <Row className="sticky bottom-0 justify-end gap-2.5 border-t border-line bg-paper/95 py-3 backdrop-blur">
-            <button
-              type="button"
-              onClick={() => save.mutate()}
-              disabled={save.isPending}
-              className="btn btn-accent"
-            >
-              {save.isPending ? "Saving…" : "Save changes"}
-            </button>
-          </Row>
         </>
       ) : null}
     </QueryState>

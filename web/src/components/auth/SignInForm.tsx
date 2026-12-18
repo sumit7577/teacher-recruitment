@@ -1,14 +1,14 @@
 "use client";
 
+import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
-import AuthPanel from "@/components/auth/AuthPanel";
+import type { AuthSite } from "@/components/auth/AuthPanel";
+import AuthShell, { AuthBox, AuthHead, BackLink } from "@/components/auth/AuthShell";
 import { PasswordField, PhoneField } from "@/components/auth/PhoneFields";
 import RoleSwitch from "@/components/auth/RoleSwitch";
 import { HOME_FOR, type Role } from "@/Hooks/useSession";
@@ -40,10 +40,11 @@ const SUB: Record<Role, string> = {
  * page is how a phishing link gets to look like it came from us.
  */
 export default function SignInForm({
-  initialRole, next,
+  initialRole, next, site,
 }: {
   initialRole: Role;
   next?: string;
+  site?: AuthSite;
 }) {
   const router = useRouter();
   const [role, setRole] = useState<Role>(initialRole);
@@ -85,87 +86,67 @@ export default function SignInForm({
   });
 
   return (
-    <Row className="min-h-screen items-stretch bg-paper">
-      <AuthPanel role={role} />
+    <AuthShell role={role} site={site}>
+      <BackLink />
 
-      <Column className="flex-1 items-center justify-center p-5 sm:p-10">
-        <Column className="w-full max-w-sm gap-6">
-          <Link href="/" className="w-fit text-sm font-semibold text-ink-3 hover:text-accent">
-            ← Back to the website
+      <AuthHead
+        brand={site?.brand}
+        title={role === "staff" ? "Office sign-in" : "Welcome back"}
+        sub={SUB[role]}
+      />
+
+      {role !== "staff" ? (
+        <RoleSwitch
+          value={role}
+          onChange={(nextRole) => {
+            setRole(nextRole);
+            setErrors({});
+          }}
+        />
+      ) : null}
+
+      <AuthBox
+        onSubmit={(event) => {
+          event.preventDefault();
+          signIn.mutate();
+        }}
+      >
+        <PhoneField
+          value={phone}
+          onChange={(value) => { setPhone(value); setErrors({}); }}
+          error={errors.phone}
+        />
+        <PasswordField
+          value={password}
+          onChange={(value) => { setPassword(value); setErrors({}); }}
+          error={errors.password}
+          autoComplete="current-password"
+        />
+        <button
+          type="submit"
+          className="btn btn-accent btn-lg mt-1 w-full"
+          disabled={signIn.isPending || phone.length !== 10 || !password}
+        >
+          {signIn.isPending ? "Signing you in…" : "Sign in"}
+          {signIn.isPending ? null : <ArrowRightIcon aria-hidden className="h-4 w-4" />}
+        </button>
+        <p className="text-center text-[12.5px] leading-normal text-ink-3">
+          <Link href={`/forgot?as=${role}`} className="font-bold text-accent hover:underline">
+            Forgotten your password?
+          </Link>{" "}
+          We will email you a code. No email on your account? Call the
+          office and they will set a new one while you are on the phone.
+        </p>
+      </AuthBox>
+
+      {role !== "staff" ? (
+        <p className="text-center text-[14.5px] text-ink-3">
+          New here?{" "}
+          <Link href={`/register?as=${role}`} className="font-bold text-accent hover:underline">
+            Create an account
           </Link>
-
-          {/* The mark, as in the demo. It carries most of its weight on a phone,
-              where AuthPanel is hidden and the page would otherwise open on a
-              bare form with nothing saying whose it is. */}
-          <Column className="items-center gap-3 text-center">
-            <span
-              aria-hidden
-              className="grid h-12 w-12 place-items-center rounded-2xl bg-deep font-display text-lg font-extrabold text-deep-ink"
-            >
-              J
-            </span>
-            <Column className="gap-1">
-              <h1 className="font-display text-2xl font-extrabold text-ink-1">
-                {role === "staff" ? "Office sign-in" : "Welcome back"}
-              </h1>
-              <p className="text-sm text-ink-2">{SUB[role]}</p>
-            </Column>
-          </Column>
-
-          {role !== "staff" ? (
-            <RoleSwitch
-              value={role}
-              onChange={(nextRole) => {
-                setRole(nextRole);
-                setErrors({});
-              }}
-            />
-          ) : null}
-
-          <form
-            className="card flex flex-col gap-4 p-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              signIn.mutate();
-            }}
-          >
-            <PhoneField
-              value={phone}
-              onChange={(value) => { setPhone(value); setErrors({}); }}
-              error={errors.phone}
-            />
-            <PasswordField
-              value={password}
-              onChange={(value) => { setPassword(value); setErrors({}); }}
-              error={errors.password}
-              autoComplete="current-password"
-            />
-            <button
-              type="submit"
-              className="btn btn-accent"
-              disabled={signIn.isPending || phone.length !== 10 || !password}
-            >
-              {signIn.isPending ? "Signing you in…" : "Sign in"}
-            </button>
-            <p className="text-center text-xs leading-relaxed text-ink-3">
-              <Link href={`/forgot?as=${role}`} className="font-semibold text-accent hover:underline">
-                Forgotten your password?
-              </Link>{" "}
-              We will email you a code. No email on your account? Call the
-              office and they will set a new one while you are on the phone.
-            </p>
-          </form>
-
-          {role !== "staff" ? (
-            <p className="text-center text-sm text-ink-3">
-              New here?{" "}
-              <Link href={`/register?as=${role}`} className="font-semibold text-accent hover:underline">
-                Create an account
-              </Link>
-            </p>
-          ) : null}
-        </Column>
-      </Column>
-    </Row>
+        </p>
+      ) : null}
+    </AuthShell>
   );
 }

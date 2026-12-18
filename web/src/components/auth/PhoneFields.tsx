@@ -2,8 +2,14 @@
 
 import { useState } from "react";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import { cn } from "@/lib/cn";
+
+/** One bordered box holding a prefix, the input and a trailing button — the
+ *  focus ring belongs to the box, so the input inside draws none of its own. */
+const GROUP =
+  "flex items-stretch overflow-hidden rounded-[13px] border border-line bg-surface transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_4px_var(--accent-100)]";
+const INNER =
+  "h-[46px] min-w-0 flex-1 border-0 bg-transparent px-3.5 text-[15.5px] font-semibold tracking-[0.02em] text-ink-1 outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-3 focus-visible:outline-none";
 
 /**
  * The phone + password pair, shared by sign-in and sign-up.
@@ -22,11 +28,11 @@ export function PhoneField({
   error?: string;
 }) {
   return (
-    <Column className="gap-0">
+    <div className="grid gap-0">
       <label htmlFor="phone" className="label">Mobile number</label>
-      <Row className="items-stretch gap-2">
-        <span className="grid shrink-0 place-items-center rounded-[10px] border border-line bg-surface-2 px-3 text-sm font-semibold text-ink-2">
-          +91
+      <div className={cn(GROUP, error && "border-bad")}>
+        <span className="flex shrink-0 items-center gap-1.5 border-r border-line-2 bg-paper pr-3 pl-3.5 text-[15px] font-bold text-ink-2">
+          <span aria-hidden>🇮🇳</span>+91
         </span>
         <input
           id="phone"
@@ -38,11 +44,13 @@ export function PhoneField({
           inputMode="numeric"
           autoComplete="tel-national"
           placeholder="10-digit mobile"
-          className="field"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "phone-error" : undefined}
+          className={INNER}
         />
-      </Row>
-      {error ? <span className="pt-1 text-xs font-medium text-bad">{error}</span> : null}
-    </Column>
+      </div>
+      {error ? <span id="phone-error" className="pt-1.5 text-xs font-semibold text-bad">{error}</span> : null}
+    </div>
   );
 }
 
@@ -58,9 +66,9 @@ export function PasswordField({
 }) {
   const [shown, setShown] = useState(false);
   return (
-    <Column className="gap-0">
+    <div className="grid gap-0">
       <label htmlFor="password" className="label">{label}</label>
-      <Row className="items-stretch gap-2">
+      <div className={cn(GROUP, error && "border-bad")}>
         <input
           id="password"
           name="password"
@@ -73,7 +81,9 @@ export function PasswordField({
           // here means the browser says so before the round trip does.
           minLength={autoComplete === "new-password" ? 8 : undefined}
           placeholder={autoComplete === "new-password" ? "At least 8 characters" : "Your password"}
-          className="field"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "password-error" : hint ? "password-hint" : undefined}
+          className={INNER}
         />
         {/* Typing a password you cannot see, on a phone, is where most failed
             sign-ins actually come from. */}
@@ -81,13 +91,13 @@ export function PasswordField({
           type="button"
           onClick={() => setShown((on) => !on)}
           aria-pressed={shown}
-          className="shrink-0 rounded-[10px] border border-line bg-surface-2 px-3 text-xs font-semibold text-ink-2 hover:text-ink-1"
+          className="flex shrink-0 items-center px-3.5 text-[13px] font-bold text-accent-text hover:underline focus-visible:outline-offset-[-3px]"
         >
           {shown ? "Hide" : "Show"}
         </button>
-      </Row>
-      {error ? <span className="pt-1 text-xs font-medium text-bad">{error}</span> : null}
-      {hint && !error ? <span className="pt-1 text-xs text-ink-3">{hint}</span> : null}
-    </Column>
+      </div>
+      {error ? <span id="password-error" className="pt-1.5 text-xs font-semibold text-bad">{error}</span> : null}
+      {hint && !error ? <span id="password-hint" className="pt-1.5 text-xs leading-normal text-ink-3">{hint}</span> : null}
+    </div>
   );
 }

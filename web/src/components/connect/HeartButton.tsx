@@ -1,5 +1,7 @@
 "use client";
 
+import { HeartIcon } from "@heroicons/react/24/outline";
+import { HeartIcon as HeartSolidIcon } from "@heroicons/react/24/solid";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "react-toastify";
@@ -19,14 +21,20 @@ import { cn } from "@/lib/cn";
  *
  * The server is idempotent on a second tap, so a double-tap is harmless and
  * reports success rather than an error that would read as a bug.
+ *
+ * A pill rather than the round `.heart` toggle for the same reason: it says
+ * what it does ("Interested"), and once sent it settles into a quiet ghost
+ * "Interest sent" that cannot be pressed again.
  */
 export default function HeartButton({
-  toUser, context = "profile", contextId = "", label = "I'm interested", className,
+  toUser, context = "profile", contextId = "", label = "I'm interested", size = "sm", className,
 }: {
   toUser: string;
   context?: "profile" | "vacancy" | "tuition";
   contextId?: string;
   label?: string;
+  /** `sm` on a card, `md` beside other full-size buttons (a drawer footer). */
+  size?: "sm" | "md";
   className?: string;
 }) {
   const [sent, setSent] = useState(false);
@@ -47,15 +55,22 @@ export default function HeartButton({
       ),
   });
 
+  const Icon = sent ? HeartSolidIcon : HeartIcon;
+
   return (
     <button
       type="button"
       onClick={() => send.mutate()}
       disabled={send.isPending || sent}
       aria-label={label}
-      className={cn("btn shrink-0", sent ? "btn-ghost" : "btn-accent", className)}
+      className={cn(
+        "btn shrink-0",
+        size === "sm" && "btn-sm",
+        sent ? "btn-ghost text-accent-text disabled:opacity-100" : "btn-accent",
+        className,
+      )}
     >
-      <span aria-hidden className="pr-1">{sent ? "♥" : "♡"}</span>
+      <Icon aria-hidden className={cn("h-4 w-4", send.isPending && "animate-pulse")} />
       {send.isPending ? "Sending…" : sent ? "Interest sent" : label}
     </button>
   );

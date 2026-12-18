@@ -52,7 +52,7 @@ page.on("pageerror", (e) => errors.push(String(e)));
 try {
   console.log("\n── register as a teacher ──");
   await page.goto("http://localhost:3000/register?as=teacher", { waitUntil: "domcontentloaded" });
-  check("register page shows the switch", await page.getByRole("tab", { name: "I am a teacher" }).isVisible());
+  check("register page shows the switch", await page.getByRole("tab", { name: "I teach" }).isVisible());
   check("the promise panel is the teacher one",
     (await page.textContent("body")).includes("Your next post, without the cold calling"));
 

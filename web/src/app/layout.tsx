@@ -54,11 +54,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           of light it exists to prevent. Wrapped in try/catch because reading
           localStorage throws outright in some private-browsing modes, and a
           throw here would stop the rest of the document parsing.
+
+          Workspaces only: the public site and the sign-in pages are light by
+          design, so a teacher who chose dark in their dashboard still sees the
+          website as everyone else does. ThemeProvider applies the same rule
+          after hydration — keep the two path tests identical.
         */}
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}",
+              "try{if(/^\\/(teacher|school|student|panel)(\\/|$)/.test(location.pathname)&&localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}",
           }}
         />
       </head>

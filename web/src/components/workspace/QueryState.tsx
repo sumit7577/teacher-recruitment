@@ -3,21 +3,18 @@ import PageLoader from "@/components/common/PageLoader";
 import { messageOf } from "@/networking/error-type";
 
 /**
- * The three things a query can be, so no screen writes the triple by hand.
- *
- * The error branch prints the backend's own message. Our messages are written to be
- * read by the person who hit them ("Add your CV first — schools will not see an
- * application without one"), and replacing them with a generic "Something went
- * wrong" throws that away.
+ * Loading, error and empty, in one place, so every list says them the same way.
+ * `emptyIcon` is the picture on the empty card — the thing the list would hold.
  */
 export default function QueryState({
-  isLoading, error, isEmpty, emptyTitle, emptyHint, loadingLabel, children, action,
+  isLoading, error, isEmpty, emptyTitle, emptyHint, emptyIcon, loadingLabel, children, action,
 }: {
   isLoading: boolean;
   error: unknown;
   isEmpty?: boolean;
   emptyTitle?: string;
   emptyHint?: string;
+  emptyIcon?: React.ComponentType<{ className?: string }>;
   loadingLabel?: string;
   children: React.ReactNode;
   action?: React.ReactNode;
@@ -33,7 +30,11 @@ export default function QueryState({
   }
   if (isEmpty) {
     return (
-      <EmptyState title={emptyTitle ?? "Nothing here yet"} hint={emptyHint ?? "This will fill up as things happen."}>
+      <EmptyState
+        title={emptyTitle ?? "Nothing here yet"}
+        hint={emptyHint ?? "This will fill up as things happen."}
+        icon={emptyIcon}
+      >
         {action}
       </EmptyState>
     );

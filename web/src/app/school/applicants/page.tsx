@@ -1,17 +1,22 @@
 "use client";
 
+import { UsersIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import Column from "@/components/common/Column";
+import Avatar from "@/components/common/Avatar";
+import EmptyState from "@/components/common/EmptyState";
 import Pager from "@/components/common/Pager";
-import Row from "@/components/common/Row";
+import Segmented from "@/components/common/Segmented";
+import { shortPost } from "@/components/connect/TeacherResultCard";
 import ApplicantPanel, { type StageAction } from "@/components/workspace/ApplicantPanel";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
 import StageBadge from "@/components/workspace/StageBadge";
-import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
+
+import { DocsChip } from "../_components/bits";
 
 /**
  * The school's applicants, with the panel opening over the list.
@@ -28,8 +33,10 @@ const STAGES: StageAction[] = [
   { stage: "rejected", label: "Not selected", variant: "ghost" },
 ];
 
-const TABS = [
-  { value: "", label: "All" },
+type Tab = "all" | "applied" | "open" | "shortlisted" | "joined";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "all", label: "All" },
   { value: "applied", label: "New" },
   { value: "open", label: "In progress" },
   { value: "shortlisted", label: "Shortlisted" },
@@ -58,78 +65,98 @@ export default function SchoolApplicants() {
     enabled: Boolean(openId),
   });
 
+  const rows = applicants.data?.results ?? [];
+  const tab = (TABS.some((t) => t.value === stage) ? stage || "all" : "all") as Tab;
+  const filteredTitle = vacancy ? rows.find((row) => row.vacancy_id === vacancy)?.vacancy_title : undefined;
+
   return (
     <>
-      <Row className="flex-wrap gap-1.5 rounded-xl bg-surface-2 p-1">
-        {TABS.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => { setStage(tab.value); setPage(1); }}
-            className={cn(
-              "rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors",
-              stage === tab.value ? "bg-surface text-ink-1 shadow-[var(--shadow-card)]" : "text-ink-3",
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </Row>
+      <PageHeader
+        title="Applicants"
+        sub="Click a teacher to read their profile and move them along. A document only shows as done once our office has checked it."
+      />
 
-      {vacancy ? (
-        <Row className="items-center gap-2">
-          <span className="chip chip-accent">Filtered to one vacancy</span>
-          <button
-            type="button"
-            onClick={() => router.replace("/school/applicants")}
-            className="text-xs font-semibold text-ink-3 underline hover:text-ink-1"
-          >
-            Show all
-          </button>
-        </Row>
-      ) : null}
-
-      <QueryState
-        isLoading={applicants.isLoading}
-        error={applicants.error}
-        isEmpty={(applicants.data?.results ?? []).length === 0}
-        emptyTitle="No applicants yet"
-        emptyHint="Teachers see your live posts the moment they are published, and matching ones get a notification."
-      >
-        <Column className="gap-2.5">
-          {(applicants.data?.results ?? []).map((row) => (
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented<Tab>
+          label="Stage"
+          options={TABS}
+          value={tab}
+          onChange={(value) => { setStage(value === "all" ? "" : value); setPage(1); }}
+        />
+        {vacancy ? (
+          <span className="chip chip-accent py-1 pr-1 pl-3 text-[13px]">
+            <span className="chip-text">For {filteredTitle ?? "one vacancy"}</span>
             <button
-              key={row.id}
               type="button"
-              onClick={() => setOpenId(row.id)}
-              className="card p-4 text-left transition-shadow hover:shadow-[var(--shadow-pop)]"
+              onClick={() => router.replace("/school/applicants")}
+              aria-label="Show all vacancies"
+              title="Show all"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full hover:bg-accent-200"
             >
-              <Row className="flex-wrap items-start justify-between gap-3">
-                <Column className="min-w-0 gap-0.5">
-                  <span className="truncate font-semibold text-ink-1">{row.teacher.name}</span>
-                  <span className="truncate text-sm text-ink-2">
-                    {row.teacher.post_label}
-                    {row.teacher.subjects.length ? ` · ${row.teacher.subjects.join(", ")}` : ""}
-                    {` · ${row.teacher.experience_label}`}
-                  </span>
-                  <span className="truncate text-xs text-ink-3">
-                    for {row.vacancy_title} · applied{" "}
-                    {new Date(row.applied_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                  </span>
-                </Column>
-                <Column className="items-end gap-1.5">
-                  <StageBadge stage={row.stage} label={row.stage_label} />
-                  {row.documents_pending.length === 0 ? (
-                    <span className="chip chip-ok">Documents verified</span>
-                  ) : (
-                    <span className="chip chip-warn">{row.documents_pending.length} pending</span>
-                  )}
-                </Column>
-              </Row>
+              <XMarkIcon aria-hidden className="h-3.5 w-3.5" />
             </button>
-          ))}
-          <Pager page={page} count={applicants.data?.count ?? 0} onChange={setPage} />
-        </Column>
+          </span>
+        ) : null}
+      </div>
+
+      <QueryState isLoading={applicants.isLoading} error={applicants.error}>
+        {rows.length ? (
+          <div className="grid gap-4">
+            <div className="card overflow-hidden">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Teacher</th>
+                    <th>For</th>
+                    <th>Documents</th>
+                    <th>Stage</th>
+                    <th>Applied</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.id} className="row-click" onClick={() => setOpenId(row.id)}>
+                      <td>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar name={row.teacher.name} />
+                          <div className="min-w-0">
+                            {/* The button is the keyboard path into the panel;
+                                the whole row is the mouse one. */}
+                            <button
+                              type="button"
+                              onClick={(event) => { event.stopPropagation(); setOpenId(row.id); }}
+                              className="block max-w-full truncate text-left font-bold text-ink-1 hover:underline"
+                            >
+                              {row.teacher.name}
+                            </button>
+                            <p className="truncate text-[13px] text-ink-3">
+                              {[shortPost(row.teacher.post_label), row.teacher.subjects.join(", "), row.teacher.experience_label]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td data-label="For" className="font-semibold text-ink-1">{row.vacancy_title}</td>
+                      <td data-label="Documents"><DocsChip pending={row.documents_pending} short /></td>
+                      <td data-label="Stage"><StageBadge stage={row.stage} label={row.stage_label} /></td>
+                      <td data-label="Applied" className="whitespace-nowrap text-ink-3 tabular-nums">
+                        {new Date(row.applied_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={page} count={applicants.data?.count ?? 0} onChange={setPage} />
+          </div>
+        ) : (
+          <EmptyState
+            icon={UsersIcon}
+            title="No applicants yet"
+            hint="Teachers see your live posts the moment they are published, and matching ones get a notification."
+          />
+        )}
       </QueryState>
 
       {openId && detail.data ? (

@@ -3,14 +3,17 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Tokens, lifted from the signed-off demo (notes/brand, demo/index.html).
+ * Tokens.
  *
  * Two colours do all the work, which is the promise the proposal makes about
  * branding: "Their logo and two colours go in and the whole site becomes theirs
  * — it is one block of settings, not a rebuild." `--accent` and `--deep` are
- * also written at runtime from `SiteSetting.accent_colour` / `deep_colour`, so
- * the client can change them from the panel without a deploy. Everything else
- * derives from them or is neutral.
+ * also written at runtime from `SiteSetting.accent_colour` / `deep_colour`
+ * (BrandStyle), so the client can change them from the panel without a deploy.
+ *
+ * Every tint below is MIXED from those two with `color-mix`, against
+ * `--surface` rather than #fff — so a client who changes their colours gets a
+ * consistent palette, and the same rules hold in dark mode without a second set.
  *
  * Never write `bg-white`, `bg-gray-*` or `text-gray-*` on a component here. They
  * do not flip in dark mode and they ignore the client's brand — use the token
@@ -19,65 +22,90 @@
 :root {
   --accent: #f0682b;
   --accent-ink: #ffffff;
-  --accent-soft: #fdede4;
   --deep: #14283f;
   --deep-ink: #ffffff;
 
-  --paper: #fbf8f4;
+  --paper: #faf7f2;
   --surface: #ffffff;
-  --surface-2: #fbf8f4;
+  --surface-2: #f4efe7;
+  --surface-3: #ece6dc;
 
-  --ink-1: #121820;
-  --ink-2: #444c58;
-  --ink-3: #78818e;
+  --ink-1: #111821;
+  --ink-2: #46505c;
+  --ink-3: #656e79;
 
-  --line: #e7e3dc;
-  --line-2: #f1eee8;
+  --line: #e6e0d6;
+  --line-2: #efeae2;
 
-  --ok: #0e9f6e;
-  --ok-soft: #e6f6f0;
-  --warn: #b7791f;
-  --warn-soft: #fdf6e3;
-  --bad: #d64545;
-  --bad-soft: #fdecec;
+  --ok: #0b7a55;
+  --warn: #a2640c;
+  --bad: #b93838;
+  --info: #2457a6;
 
-  --radius: 14px;
-  --shadow-card: 0 1px 2px rgb(18 24 32 / 4%), 0 8px 28px -12px rgb(18 24 32 / 14%);
-  --shadow-pop: 0 2px 6px rgb(18 24 32 / 6%), 0 24px 48px -16px rgb(18 24 32 / 22%);
+  /* Orange as TEXT on white is ~3.1:1 — under WCAG AA for body text. Small
+     orange text (links, salaries, "See all") uses this darker mix instead.
+     `text-accent` is pointed at it further down. */
+  --accent-text: color-mix(in oklab, var(--accent) 68%, #000);
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  --accent-50: color-mix(in oklab, var(--accent) 7%, var(--surface));
+  --accent-100: color-mix(in oklab, var(--accent) 15%, var(--surface));
+  --accent-200: color-mix(in oklab, var(--accent) 30%, var(--surface));
+  --deep-50: color-mix(in oklab, var(--deep) 5%, var(--surface));
+  --deep-100: color-mix(in oklab, var(--deep) 11%, var(--surface));
+  --ok-soft: color-mix(in oklab, var(--ok) 11%, var(--surface));
+  --warn-soft: color-mix(in oklab, var(--warn) 12%, var(--surface));
+  --bad-soft: color-mix(in oklab, var(--bad) 10%, var(--surface));
+  --info-soft: color-mix(in oklab, var(--info) 10%, var(--surface));
+
+  /* The workspace sidebar. Its own token because in dark mode `--deep` is
+     almost the page colour and the sidebar would disappear into it. */
+  --side-bg: var(--deep);
+  --bar-base: var(--deep);
+
+  --radius: 20px;
+  --shadow-1: 0 1px 2px rgb(17 24 33 / 5%);
+  --shadow-card: 0 1px 2px rgb(17 24 33 / 4%), 0 14px 34px -14px rgb(17 24 33 / 20%);
+  --shadow-pop: 0 2px 6px rgb(17 24 33 / 5%), 0 32px 64px -24px rgb(17 24 33 / 30%);
 
   color-scheme: light;
 }
 
 /*
- * Dark mode is for the panel and the two workspaces — the places staff and
- * schools sit in for an hour at a time. The public site is light only, by
- * design: it is read once, on a phone, often outdoors.
+ * Dark mode is for the panel and the workspaces — the places staff and schools
+ * sit in for an hour at a time. The public site is light only, by design: it is
+ * read once, on a phone, often outdoors.
  *
  * `--accent` is NOT darkened. It is the client's brand colour and a theme that
  * quietly changes it is a theme that makes their logo not match their own site.
  * The surfaces move instead.
  */
 .dark {
-  --accent-soft: #3a2015;
   --deep: #0c1726;
 
   --paper: #0d1117;
   --surface: #151b23;
   --surface-2: #1b222c;
+  --surface-3: #232b36;
 
   --ink-1: #e8eaed;
   --ink-2: #b2b8c1;
-  --ink-3: #7d8691;
+  --ink-3: #8a929c;
 
   --line: #272e38;
   --line-2: #1f2630;
 
-  --ok-soft: #0e2a21;
-  --warn-soft: #2b2314;
-  --bad-soft: #2d1719;
+  --ok: #3fbf8f;
+  --warn: #e0a54a;
+  --bad: #ef7a7a;
+  --info: #7aa7ef;
 
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px -12px rgb(0 0 0 / 50%);
-  --shadow-pop: 0 2px 6px rgb(0 0 0 / 35%), 0 24px 48px -16px rgb(0 0 0 / 60%);
+  --accent-text: color-mix(in oklab, var(--accent) 78%, #fff);
+  --side-bg: #0a121d;
+  --bar-base: #8fa9cc;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 14px 34px -14px rgb(0 0 0 / 60%);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 35%), 0 32px 64px -24px rgb(0 0 0 / 70%);
 
   color-scheme: dark;
 }
@@ -93,12 +121,19 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-accent-50: var(--accent-50);
+  --color-accent-100: var(--accent-100);
+  --color-accent-200: var(--accent-200);
   --color-deep: var(--deep);
   --color-deep-ink: var(--deep-ink);
+  --color-deep-50: var(--deep-50);
+  --color-deep-100: var(--deep-100);
 
   --color-paper: var(--paper);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
 
   --color-ink-1: var(--ink-1);
   --color-ink-2: var(--ink-2);
@@ -113,11 +148,14 @@
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
 
   /* Set by next/font in src/lib/fonts.ts — see the note there about why these
-     are variables rather than an @import. */
-  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+     are variables rather than an @import. Fraunces for headings, Plus Jakarta
+     Sans for everything else. */
+  --font-display: var(--font-fraunces), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 
   --radius-card: var(--radius);
 }
@@ -130,14 +168,18 @@
   body {
     background: var(--paper);
     color: var(--ink-1);
-    font-family: var(--font-inter, ui-sans-serif), system-ui, sans-serif;
+    font-family: var(--font-jakarta, ui-sans-serif), system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   h1, h2, h3, h4 {
-    font-family: var(--font-jakarta, ui-sans-serif), system-ui, sans-serif;
+    font-family: var(--font-fraunces, Georgia), Georgia, serif;
+    font-optical-sizing: auto;
     letter-spacing: -0.02em;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   /* Visible, branded, and on every focusable thing. A teacher filling in a
@@ -145,103 +187,475 @@
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-    border-radius: 4px;
+    border-radius: 6px;
   }
 }
 
 /*
- * Component classes rather than repeated utility strings, for the four shapes
- * that appear on every screen. A card is a card on the vacancy board, in the
- * panel and in the school's dashboard; three different utility strings for it is
- * how a site stops looking like one site.
+ * Component classes rather than repeated utility strings, for the shapes that
+ * appear on every screen. A card is a card on the vacancy board, in the panel
+ * and in the school's dashboard; three different utility strings for it is how
+ * a site stops looking like one site.
+ *
+ * Utilities still win over these (they are in a later layer), so `btn px-3`
+ * does what it says.
  */
 @layer components {
   .card {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-card);
+  }
+  .card-raised { box-shadow: var(--shadow-card); }
+  a.card, button.card, .card-click {
+    transition: transform 200ms cubic-bezier(.2, .8, .2, 1), box-shadow 200ms, border-color 200ms;
+  }
+  a.card:hover, button.card:hover, .card-click:hover {
+    box-shadow: var(--shadow-pop);
+    border-color: transparent;
+    transform: translateY(-2px);
   }
 
+  /* ── buttons: pills ─────────────────────────────────────────────────── */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border-radius: 10px;
-    padding: 0.625rem 1.125rem;
-    font-size: 0.9375rem;
-    font-weight: 600;
+    border-radius: 999px;
+    padding: 0.7rem 1.15rem;
+    font-size: 0.9rem;
+    font-weight: 700;
     line-height: 1.2;
-    transition: background-color 120ms, border-color 120ms, color 120ms, opacity 120ms;
+    border: 1px solid transparent;
+    transition: background-color 150ms, border-color 150ms, color 150ms, transform 150ms, box-shadow 150ms;
     cursor: pointer;
     white-space: nowrap;
   }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { padding: 0.5rem 0.9rem; font-size: 0.84rem; }
+  .btn-lg { padding: 0.9rem 1.6rem; font-size: 0.97rem; }
 
-  .btn-accent { background: var(--accent); color: var(--accent-ink); }
-  .btn-accent:hover:not(:disabled) { filter: brightness(0.94); }
+  .btn-accent {
+    background: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), 0 8px 18px -10px color-mix(in oklab, var(--accent) 80%, transparent);
+  }
+  .btn-accent:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 90%, #000); }
 
   .btn-deep { background: var(--deep); color: var(--deep-ink); }
-  .btn-deep:hover:not(:disabled) { filter: brightness(1.18); }
+  .btn-deep:hover:not(:disabled) { background: color-mix(in oklab, var(--deep) 86%, #fff); }
+  .dark .btn-deep { background: var(--surface-3); }
 
   .btn-outline {
     background: var(--surface);
     color: var(--ink-1);
-    border: 1px solid var(--line);
+    border-color: var(--line);
   }
-  .btn-outline:hover:not(:disabled) { background: var(--surface-2); }
+  .btn-outline:hover:not(:disabled) { border-color: var(--ink-3); }
 
   .btn-ghost { background: transparent; color: var(--ink-2); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--ink-1); }
 
+  /* On a deep band — the hero, the institution band, the auth panel. */
+  .btn-glass { background: rgb(255 255 255 / 8%); color: #fff; border-color: rgb(255 255 255 / 22%); }
+  .btn-glass:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
+
+  .btn-ok { background: var(--ok); color: #fff; }
+  .btn-ok:hover:not(:disabled) { filter: brightness(0.95); }
+  .btn-danger {
+    background: var(--surface);
+    color: var(--bad);
+    border-color: color-mix(in oklab, var(--bad) 30%, var(--line));
+  }
+  .btn-danger:hover:not(:disabled) { background: var(--bad-soft); }
+
+  /* A square icon button. */
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 12px;
+    color: var(--ink-2);
+    transition: background-color 150ms, color 150ms;
+    flex: none;
+  }
+  .icon-btn:hover { background: var(--surface-2); color: var(--ink-1); }
+
+  /* ── chips: small status pills ──────────────────────────────────────── */
   /* A chip never wraps — that is the point of it — so without a width cap a long
      label just runs off the screen and takes the page's horizontal scroll with
      it. "Leadership — Principal, Vice Principal, Coordinator" did exactly that
-     on the board at 390px, and a school is free to type a subject just as long.
-     inline-block rather than inline-flex because text-overflow does not apply to
-     the anonymous flex item that bare text becomes: inline-flex clips mid-word
-     and looks like a bug, inline-block gives the ellipsis. The one chip with an
-     icon in it re-enables flex with a utility, which wins from the later layer. */
+     on the board at 390px. inline-flex would clip mid-word; `chip-text` below is
+     the ellipsis-safe child for long labels. */
   .chip {
-    display: inline-block;
+    display: inline-flex;
     max-width: 100%;
-    vertical-align: middle;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.4rem;
+    vertical-align: middle;
     border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    padding: 0.25rem 0.625rem;
-    font-size: 0.8125rem;
-    font-weight: 500;
+    border: 1px solid transparent;
+    background: var(--surface-2);
+    padding: 0.28rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
     color: var(--ink-2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .chip-accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-  .chip-ok     { background: var(--ok-soft);     border-color: transparent; color: var(--ok); }
-  .chip-warn   { background: var(--warn-soft);   border-color: transparent; color: var(--warn); }
-  .chip-bad    { background: var(--bad-soft);    border-color: transparent; color: var(--bad); }
+  .chip > .chip-text { overflow: hidden; text-overflow: ellipsis; }
+  .chip-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+  .chip-accent { background: var(--accent-100); color: var(--accent-text); }
+  .chip-ok     { background: var(--ok-soft);    color: var(--ok); }
+  .chip-warn   { background: var(--warn-soft);  color: var(--warn); }
+  .chip-bad    { background: var(--bad-soft);   color: var(--bad); }
+  .chip-info   { background: var(--info-soft);  color: var(--info); }
+  .chip-deep   { background: var(--deep);       color: #fff; }
+  .chip-outline { background: var(--surface); border-color: var(--line); }
 
+  /* The qualification pill. It is the first line on every vacancy card,
+     because it is the first thing that rules someone out. */
+  .qual {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    max-width: 100%;
+    padding: 0.32rem 0.65rem 0.32rem 0.55rem;
+    border-radius: 9px;
+    background: var(--accent-50);
+    border: 1px solid var(--accent-100);
+    color: var(--accent-text);
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  /* ── forms ──────────────────────────────────────────────────────────── */
   .field {
     width: 100%;
-    border-radius: 10px;
+    border-radius: 13px;
     border: 1px solid var(--line);
     background: var(--surface);
-    padding: 0.625rem 0.75rem;
-    font-size: 0.9375rem;
+    padding: 0.72rem 0.9rem;
+    font-size: 0.94rem;
+    font-weight: 500;
+    line-height: 1.35;
     color: var(--ink-1);
+    transition: border-color 150ms, box-shadow 150ms;
   }
-  .field::placeholder { color: var(--ink-3); }
-  .field:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  .field::placeholder { color: var(--ink-3); font-weight: 400; }
+  .field:hover { border-color: color-mix(in oklab, var(--ink-3) 50%, var(--line)); }
+  .field:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-100); }
+  .field[aria-invalid="true"] { border-color: var(--bad); }
+  select.field {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.5rem;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23656e79' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.9rem center;
+    background-size: 16px;
+  }
+  textarea.field { line-height: 1.55; }
 
   .label {
     display: block;
-    font-size: 0.8125rem;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--ink-1);
+    margin-bottom: 0.45rem;
+  }
+
+  /* ── page furniture ─────────────────────────────────────────────────── */
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-text);
+  }
+  .eyebrow-rule::before { content: ""; width: 22px; height: 1.5px; background: currentColor; border-radius: 2px; }
+  .section-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  /* Segmented control — the tab bars on every list. */
+  .seg {
+    display: inline-flex;
+    /* Hug the buttons even inside a stretching flex column; `w-full` on the
+       element still wins (utilities sit in a later layer). */
+    width: fit-content;
+    align-self: flex-start;
+    max-width: 100%;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg > button, .seg > a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--ink-3);
+    white-space: nowrap;
+    transition: background-color 150ms, color 150ms;
+  }
+  .seg > button:hover, .seg > a:hover { color: var(--ink-1); }
+  .seg > [aria-pressed="true"], .seg > [aria-selected="true"], .seg > [aria-current="page"] {
+    background: var(--surface);
+    color: var(--ink-1);
+    box-shadow: var(--shadow-1);
+  }
+  .seg .count {
+    min-width: 1.25rem;
+    padding: 0.15rem 0.4rem;
+    border-radius: 999px;
+    background: var(--surface-3);
+    font-size: 0.7rem;
+    color: var(--ink-3);
+    text-align: center;
+  }
+  .seg > [aria-pressed="true"] .count, .seg > [aria-selected="true"] .count {
+    background: var(--accent-100);
+    color: var(--accent-text);
+  }
+
+  /* Soft banners — verification, consent, the office queue. */
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.9rem;
+    padding: 1rem 1.1rem;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .banner-icon {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 12px;
+    flex: none;
+    background: var(--surface);
+    color: var(--ink-3);
+  }
+  .banner-warn { background: var(--warn-soft); border-color: color-mix(in oklab, var(--warn) 25%, transparent); }
+  .banner-warn .banner-icon { background: color-mix(in oklab, var(--warn) 18%, var(--surface)); color: var(--warn); }
+  .banner-ok { background: var(--ok-soft); border-color: color-mix(in oklab, var(--ok) 22%, transparent); }
+  .banner-ok .banner-icon { background: color-mix(in oklab, var(--ok) 18%, var(--surface)); color: var(--ok); }
+  .banner-bad { background: var(--bad-soft); border-color: color-mix(in oklab, var(--bad) 22%, transparent); }
+  .banner-bad .banner-icon { background: color-mix(in oklab, var(--bad) 18%, var(--surface)); color: var(--bad); }
+  .banner-accent { background: var(--accent-50); border-color: var(--accent-100); }
+  .banner-accent .banner-icon { background: var(--accent-100); color: var(--accent-text); }
+  .banner-info { background: var(--info-soft); border-color: color-mix(in oklab, var(--info) 22%, transparent); }
+  .banner-info .banner-icon { background: color-mix(in oklab, var(--info) 18%, var(--surface)); color: var(--info); }
+
+  /* The deep welcome band at the top of every dashboard. */
+  .hello {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    display: grid;
+    gap: 1.1rem;
+    padding: 1.6rem;
+    border-radius: 24px;
+    background: var(--deep);
+    color: #fff;
+  }
+  .hello::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    right: -80px;
+    top: -120px;
+    width: 360px;
+    height: 360px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in oklab, var(--accent) 40%, transparent), transparent 65%);
+  }
+  .hello::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    right: 40px;
+    bottom: -90px;
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    border: 34px solid rgb(255 255 255 / 5%);
+  }
+
+  /* A month/day tile for demo classes. */
+  .date-tile {
+    display: grid;
+    place-items: center;
+    width: 3.1rem;
+    height: 3.5rem;
+    border-radius: 14px;
+    background: var(--surface-2);
+    text-align: center;
+    line-height: 1;
+    flex: none;
+  }
+  .date-tile small { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; color: var(--accent-text); text-transform: uppercase; }
+  .date-tile b { display: block; font-family: var(--font-fraunces, Georgia), serif; font-weight: 600; font-size: 1.35rem; margin-top: 0.2rem; }
+  .date-tile-hot { background: var(--accent); }
+  .date-tile-hot small, .date-tile-hot b { color: #fff; }
+
+  /* Initials avatar, in six muted tones. */
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    font-family: var(--font-fraunces, Georgia), serif;
     font-weight: 600;
-    color: var(--ink-2);
-    margin-bottom: 0.375rem;
+    font-size: 0.88rem;
+    letter-spacing: 0.01em;
+  }
+  .avatar-sq { border-radius: 12px; }
+  .tone-0 { background: #e7edf6; color: #1d3d6b; }
+  .tone-1 { background: #e3efec; color: #1d5751; }
+  .tone-2 { background: #eee7f4; color: #56336f; }
+  .tone-3 { background: #f3ecdd; color: #66501c; }
+  .tone-4 { background: #f7e6e1; color: #8a3828; }
+  .tone-5 { background: #e9ecef; color: #2c3742; }
+  .dark .tone-0 { background: #1c2a3d; color: #a9c4ec; }
+  .dark .tone-1 { background: #16302c; color: #9fd8cd; }
+  .dark .tone-2 { background: #2a2036; color: #d1b5ea; }
+  .dark .tone-3 { background: #2e2818; color: #e5cf93; }
+  .dark .tone-4 { background: #35201b; color: #f0b4a5; }
+  .dark .tone-5 { background: #252b33; color: #c3ccd6; }
+
+  /* Key/value grid — the facts on a vacancy, a teacher, an institution. */
+  .kv {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: var(--line);
+    border: 1px solid var(--line);
+  }
+  .kv > * { background: var(--surface); padding: 0.85rem 1rem; min-width: 0; }
+  .kv dt, .kv .k { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+  .kv dd, .kv .v { margin: 0.4rem 0 0; font-weight: 700; font-size: 0.92rem; }
+  .kv .kv-full { grid-column: 1 / -1; }
+  .kv .kv-hl { background: var(--accent-50); }
+  .kv .kv-hl .k, .kv .kv-hl dt { color: var(--accent-text); }
+
+  /* Tables that turn into cards on a phone (give each cell a data-label). */
+  .tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
+  .tbl th {
+    text-align: left;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .tbl td { padding: 0.85rem 1rem; border-bottom: 1px solid var(--line-2); vertical-align: middle; font-size: 0.9rem; }
+  .tbl tbody tr:last-child td { border-bottom: 0; }
+  .tbl tbody tr.row-click { cursor: pointer; transition: background-color 120ms; }
+  .tbl tbody tr.row-click:hover { background: var(--paper); }
+  @media (max-width: 759px) {
+    .tbl thead { display: none; }
+    .tbl, .tbl tbody, .tbl tr, .tbl td { display: block; width: 100%; }
+    .tbl tr { padding: 0.85rem 1rem; border-bottom: 1px solid var(--line-2); }
+    .tbl tbody tr:last-child { border-bottom: 0; }
+    .tbl td { padding: 0.25rem 0; border: 0; display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; }
+    .tbl td[data-label]::before { content: attr(data-label); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+  }
+
+  /* A sticky save bar at the foot of a long form. */
+  .savebar {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1.1rem;
+    border-radius: 18px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-card);
+  }
+  @media (max-width: 1023px) { .savebar { bottom: 5.25rem; } }
+
+  /* Heart / save toggle. */
+  .heart {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    flex: none;
+    color: var(--ink-3);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    transition: color 150ms, border-color 150ms, background-color 150ms, transform 150ms;
+  }
+  .heart:hover { color: var(--accent-text); border-color: var(--accent-200); }
+  .heart[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+}
+
+/*
+ * Two global corrections, unlayered so they beat the Tailwind utilities they
+ * adjust (unlayered rules win over any layer):
+ *
+ * 1. `text-accent` is small orange text — salaries, "See all", links — and the
+ *    brand orange on white is ~3.1:1. It is pointed at the darker mix, which
+ *    passes AA. `bg-accent` and `border-accent` keep the true brand colour.
+ * 2. Fraunces is a display face: at 700–800 it turns heavy and loses the
+ *    contrast that makes it worth having. Every display heading sits at 600.
+ */
+.text-accent { color: var(--accent-text); }
+.font-display.font-bold,
+.font-display.font-extrabold { font-weight: 600; }
+.font-display { letter-spacing: -0.02em; font-optical-sizing: auto; }
+
+/* The italic accent word inside a display heading — "before the <em class=hl>session</em> starts".
+   Large type, so it keeps the true brand orange rather than the text-safe mix. */
+.hl { font-style: italic; font-weight: 500; color: var(--accent); }
+
+/* Respect a reduced-motion preference everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

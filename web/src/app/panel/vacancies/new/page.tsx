@@ -5,13 +5,15 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
+import Banner from "@/components/common/Banner";
 import Field from "@/components/common/Field";
-import Row from "@/components/common/Row";
+import PageHeader from "@/components/workspace/PageHeader";
 import VacancyForm, { emptyDraft, toPayload, type VacancyDraft } from "@/components/workspace/VacancyForm";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
 import { queryClient } from "@/queryClient";
+
+import { verificationLabel } from "../../_components/office";
 
 /**
  * The office posting a vacancy, usually on behalf of a school with no account here.
@@ -79,47 +81,11 @@ export default function NewPanelVacancy() {
 
   return (
     <>
-      <Column className="card gap-4 p-4 sm:p-5">
-        <Column className="gap-1">
-          <h2 className="font-display text-base font-bold text-ink-1">Which institution?</h2>
-          <p className="text-sm text-ink-2">
-            Pick a registered one, or type the name — most clients do not have an
-            account here, and that is fine.
-          </p>
-        </Column>
-        <Row className="flex-col gap-4 sm:flex-row">
-          <Field label="Registered institution" className="flex-1">
-            <select
-              value={schoolId}
-              onChange={(event) => { setSchoolId(event.target.value); setSchoolName(""); }}
-              className="field"
-            >
-              <option value="">Not registered / type the name</option>
-              {(schools.data?.results ?? []).map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} — {row.city}
-                  {row.status !== "verified" ? ` (${row.status})` : ""}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {!schoolId ? (
-            <Field label="Or the institution's name" className="flex-1">
-              <input
-                value={schoolName}
-                onChange={(event) => setSchoolName(event.target.value)}
-                className="field"
-              />
-            </Field>
-          ) : null}
-        </Row>
-        {chosen && chosen.status !== "verified" ? (
-          <p className="rounded-xl bg-warn-soft p-3 text-sm text-ink-2">
-            That institution is not verified yet, so this post cannot go live until it
-            is. It will save as a draft.
-          </p>
-        ) : null}
-      </Column>
+      <PageHeader
+        back={{ href: "/panel/vacancies", label: "All vacancies" }}
+        title="Post a vacancy"
+        sub="Publishing puts it on the board and notifies every matching teacher."
+      />
 
       <VacancyForm
         draft={draft}
@@ -128,21 +94,67 @@ export default function NewPanelVacancy() {
         institutionName={name}
         institutionInitials={initialsOf(name)}
         showInstitutionType
+        before={
+          <section className="card flex flex-col gap-4 p-5 sm:p-7">
+            <div>
+              <h2 className="font-display text-[1.25rem] font-semibold text-ink-1">Which institution?</h2>
+              <p className="mt-1 text-[13.5px] text-ink-3">
+                Pick a registered one, or type the name — most clients do not have an
+                account here, and that is fine.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Registered institution">
+                <select
+                  value={schoolId}
+                  onChange={(event) => { setSchoolId(event.target.value); setSchoolName(""); }}
+                  className="field"
+                >
+                  <option value="">Not registered / type the name</option>
+                  {(schools.data?.results ?? []).map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name} — {row.city}
+                      {row.status !== "verified" ? ` (${verificationLabel(row.status).toLowerCase()})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {!schoolId ? (
+                <Field label="Or the institution's name">
+                  <input
+                    value={schoolName}
+                    onChange={(event) => setSchoolName(event.target.value)}
+                    placeholder="As it should read on the card"
+                    className="field"
+                  />
+                </Field>
+              ) : null}
+            </div>
+            {chosen && chosen.status !== "verified" ? (
+              <Banner tone="warn" title="Not verified yet">
+                This post cannot go live until the institution is verified. It will save as a draft.
+              </Banner>
+            ) : null}
+          </section>
+        }
+        after={
+          <div className="savebar">
+            <span className="text-[13px] text-ink-3">
+              {ready
+                ? "Publishing notifies every matching teacher straight away."
+                : "An institution, a title, a post and a city are needed."}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => save(false)} disabled={!ready || create.isPending} className="btn btn-outline">
+                Save as a draft
+              </button>
+              <button type="button" onClick={() => save(true)} disabled={!ready || create.isPending} className="btn btn-accent">
+                {create.isPending ? "Saving…" : "Publish and notify teachers"}
+              </button>
+            </div>
+          </div>
+        }
       />
-
-      <Row className="sticky bottom-0 flex-wrap items-center justify-end gap-2.5 border-t border-line bg-paper/95 py-3 backdrop-blur">
-        {!ready ? (
-          <span className="mr-auto text-sm text-ink-3">
-            An institution, a title, a post and a city are needed.
-          </span>
-        ) : null}
-        <button type="button" onClick={() => save(false)} disabled={!ready || create.isPending} className="btn btn-outline">
-          Save as a draft
-        </button>
-        <button type="button" onClick={() => save(true)} disabled={!ready || create.isPending} className="btn btn-accent">
-          {create.isPending ? "Saving…" : "Publish and notify teachers"}
-        </button>
-      </Row>
     </>
   );
 }

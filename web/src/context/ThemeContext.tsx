@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark";
@@ -60,9 +61,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggle = useCallback(() => set(read() === "dark" ? "light" : "dark"), [set]);
 
   // Pushing React's value out to the DOM — the one thing an effect is for.
+  // Dark applies inside the workspaces only — the public site and the sign-in
+  // pages stay light (see the inline script in app/layout.tsx, which applies the
+  // same rule before first paint; keep the two path tests identical).
+  const pathname = usePathname() ?? "";
+  const workspace = /^\/(teacher|school|student|panel)(\/|$)/.test(pathname);
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-  }, [theme]);
+    document.documentElement.classList.toggle("dark", theme === "dark" && workspace);
+  }, [theme, workspace]);
 
   const value = useMemo(() => ({ theme, toggle, set }), [theme, toggle, set]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

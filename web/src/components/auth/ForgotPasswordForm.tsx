@@ -1,15 +1,16 @@
 "use client";
 
+import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
-import AuthPanel from "@/components/auth/AuthPanel";
+import type { AuthSite } from "@/components/auth/AuthPanel";
+import AuthShell, { AuthBox, AuthHead, BackLink, Steps } from "@/components/auth/AuthShell";
 import { PasswordField } from "@/components/auth/PhoneFields";
+import Field from "@/components/common/Field";
 import { type Role } from "@/Hooks/useSession";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
@@ -36,7 +37,7 @@ import { ClientError } from "@/networking/error-type";
  * route for a teacher who has no email address at all, which is a real and
  * common case here — hence the line pointing at it.
  */
-export default function ForgotPasswordForm({ role = "teacher" }: { role?: Role }) {
+export default function ForgotPasswordForm({ role = "teacher", site }: { role?: Role; site?: AuthSite }) {
   const router = useRouter();
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
@@ -73,151 +74,140 @@ export default function ForgotPasswordForm({ role = "teacher" }: { role?: Role }
   });
 
   return (
-    <Row className="min-h-screen items-stretch bg-paper">
-      <AuthPanel role={role} />
+    <AuthShell role={role} site={site}>
+      <BackLink />
 
-      <Column className="flex-1 items-center justify-center p-5 sm:p-10">
-        <Column className="w-full max-w-sm gap-6">
-          <Link href={`/login?as=${role}`} className="w-fit text-sm font-semibold text-ink-3 hover:text-accent">
-            ← Back to sign in
-          </Link>
-
-          <Column className="items-center gap-3 text-center">
-            <span
-              aria-hidden
-              className="grid h-12 w-12 place-items-center rounded-2xl bg-deep font-display text-lg font-extrabold text-deep-ink"
-            >
-              J
-            </span>
-            <Column className="gap-1">
-              <h1 className="font-display text-2xl font-extrabold text-ink-1">
-                {step === "email" ? "Forgotten password" : "Check your email"}
-              </h1>
-              <p className="text-sm text-ink-2">
-                {step === "email"
-                  ? "Tell us the email address on your account and we will send a code to it."
-                  : `We have sent a six-digit code to ${email}. It works for ten minutes.`}
-              </p>
-            </Column>
-          </Column>
-
-          {step === "email" ? (
-            <form
-              className="card flex flex-col gap-4 p-5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                ask.mutate();
-              }}
-            >
-              <Column className="gap-0">
-                <label htmlFor="email" className="label">Email address</label>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    setErrors({});
-                  }}
-                  required
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  className="field"
-                />
-                {errors.email ? (
-                  <span className="pt-1 text-xs font-medium text-bad">{errors.email}</span>
-                ) : null}
-              </Column>
-              <button
-                type="submit"
-                className="btn btn-accent"
-                disabled={ask.isPending || !email.includes("@")}
-              >
-                {ask.isPending ? "Sending…" : "Send me a code"}
-              </button>
-            </form>
+      <AuthHead
+        brand={site?.brand}
+        title={step === "email" ? "Forgotten password" : "Check your email"}
+        sub={
+          step === "email" ? (
+            "Tell us the email address on your account and we will send a code to it."
           ) : (
-            <form
-              className="card flex flex-col gap-4 p-5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                reset.mutate();
+            <>
+              We have sent a six-digit code to <b className="font-bold break-all text-ink-1">{email}</b>.
+              It works for ten minutes.
+            </>
+          )
+        }
+      />
+
+      <Steps steps={["Your email", "The code and a new password"]} current={step === "email" ? 0 : 1} />
+
+      {step === "email" ? (
+        <AuthBox
+          onSubmit={(event) => {
+            event.preventDefault();
+            ask.mutate();
+          }}
+        >
+          <Field label="Email address" error={errors.email}>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setErrors({});
               }}
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              className="field h-[46px]"
+            />
+          </Field>
+          <button
+            type="submit"
+            className="btn btn-accent btn-lg mt-1 w-full"
+            disabled={ask.isPending || !email.includes("@")}
+          >
+            {ask.isPending ? "Sending…" : "Send me a code"}
+            {ask.isPending ? null : <ArrowRightIcon aria-hidden className="h-4 w-4" />}
+          </button>
+        </AuthBox>
+      ) : (
+        <AuthBox
+          onSubmit={(event) => {
+            event.preventDefault();
+            reset.mutate();
+          }}
+        >
+          <Field label="The six-digit code" error={errors.code}>
+            <input
+              id="code"
+              name="code"
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+                setErrors({});
+              }}
+              required
+              inputMode="numeric"
+              // Lets iOS and Android offer the code straight from the
+              // notification instead of making them switch apps to read it.
+              autoComplete="one-time-code"
+              placeholder="000000"
+              className="field h-[58px] text-center font-display text-2xl font-semibold tracking-[0.45em] tabular-nums"
+            />
+          </Field>
+
+          <PasswordField
+            value={password}
+            onChange={(value) => {
+              setPassword(value);
+              setErrors({});
+            }}
+            error={errors.new_password}
+            label="New password"
+            autoComplete="new-password"
+            hint="At least 8 characters."
+          />
+
+          <button
+            type="submit"
+            className="btn btn-accent btn-lg mt-1 w-full"
+            disabled={reset.isPending || code.length !== 6 || password.length < 8}
+          >
+            {reset.isPending ? "Saving…" : "Set my new password"}
+          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <button
+              type="button"
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setErrors({});
+              }}
+              className="font-bold text-ink-3 hover:text-ink-1"
             >
-              <Column className="gap-0">
-                <label htmlFor="code" className="label">The six-digit code</label>
-                <input
-                  id="code"
-                  name="code"
-                  value={code}
-                  onChange={(event) => {
-                    setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
-                    setErrors({});
-                  }}
-                  required
-                  inputMode="numeric"
-                  // Lets iOS and Android offer the code straight from the
-                  // notification instead of making them switch apps to read it.
-                  autoComplete="one-time-code"
-                  placeholder="000000"
-                  className="field text-center font-display text-xl font-bold tracking-[0.4em]"
-                />
-                {errors.code ? (
-                  <span className="pt-1 text-xs font-medium text-bad">{errors.code}</span>
-                ) : null}
-              </Column>
-
-              <PasswordField
-                value={password}
-                onChange={(value) => {
-                  setPassword(value);
-                  setErrors({});
-                }}
-                error={errors.new_password}
-                label="New password"
-                autoComplete="new-password"
-                hint="At least 8 characters."
-              />
-
+              Wrong address?
+            </button>
+            <span className="text-ink-3">
+              Nothing arrived?{" "}
               <button
-                type="submit"
-                className="btn btn-accent"
-                disabled={reset.isPending || code.length !== 6 || password.length < 8}
+                type="button"
+                onClick={() => ask.mutate()}
+                disabled={ask.isPending}
+                className="font-bold text-accent hover:underline disabled:opacity-50"
               >
-                {reset.isPending ? "Saving…" : "Set my new password"}
+                {ask.isPending ? "Sending…" : "Send it again"}
               </button>
+            </span>
+          </div>
+        </AuthBox>
+      )}
 
-              <Row className="justify-between gap-3 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep("email");
-                    setCode("");
-                    setErrors({});
-                  }}
-                  className="font-semibold text-ink-3 hover:text-accent"
-                >
-                  Wrong address?
-                </button>
-                <button
-                  type="button"
-                  onClick={() => ask.mutate()}
-                  disabled={ask.isPending}
-                  className="font-semibold text-ink-3 hover:text-accent disabled:opacity-50"
-                >
-                  {ask.isPending ? "Sending…" : "Send it again"}
-                </button>
-              </Row>
-            </form>
-          )}
-
-          <p className="text-center text-xs leading-relaxed text-ink-3">
-            No email address on your account? Call the office and they will set a
-            new password for you while you are on the phone.
-          </p>
-        </Column>
-      </Column>
-    </Row>
+      <p className="text-center text-[12.5px] leading-normal text-ink-3">
+        No email address on your account? Call the office and they will set a
+        new password for you while you are on the phone.
+      </p>
+      <p className="text-center text-[14.5px]">
+        <Link href={`/login?as=${role}`} className="font-bold text-accent hover:underline">
+          Back to sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

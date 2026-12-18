@@ -1,13 +1,11 @@
 "use client";
 
+import { CheckIcon } from "@heroicons/react/24/outline";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
 import Field from "@/components/common/Field";
-import Row from "@/components/common/Row";
-import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
 import type { Choice } from "@/networking/types";
@@ -62,13 +60,16 @@ export default function EnquiryForm({
 
   if (done) {
     return (
-      <Column className="card items-start gap-3 p-6">
+      <div className="card card-raised flex flex-col items-start gap-3 rounded-[24px] p-7 sm:p-9">
+        <span aria-hidden className="grid h-12 w-12 place-items-center rounded-[15px] bg-ok-soft text-ok">
+          <CheckIcon className="h-6 w-6" />
+        </span>
         <span className="chip chip-ok">Sent</span>
-        <h3 className="font-display text-lg font-bold text-ink-1">Thanks — we have your message.</h3>
+        <h2 className="font-display text-2xl font-semibold text-ink-1">Thanks — we have your message.</h2>
         <p className="text-[15px] text-ink-2">
-          Someone from the office will call you back. If it is urgent, ring the number above.
+          Someone from the office will call you back. If it is urgent, ring the number on this page.
         </p>
-      </Column>
+      </div>
     );
   }
 
@@ -81,29 +82,38 @@ export default function EnquiryForm({
   }
 
   return (
-    <form onSubmit={submit} className="card flex flex-col gap-5 p-5 sm:p-6">
-      <Row className="rounded-xl bg-surface-2 p-1">
+    <form onSubmit={submit} className="card card-raised relative flex flex-col gap-5 rounded-[24px] p-5 sm:p-8">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-display text-[1.6rem] font-semibold leading-tight text-ink-1">
+          {side === "teacher" ? "Looking for a post?" : "Have a post to fill?"}
+        </h2>
+        <p className="text-[14.5px] text-ink-2">
+          {side === "teacher"
+            ? "Tell us what you teach and where. We call you when something fits."
+            : "Tell us the post and when you need someone by. We call you back the same day we can."}
+        </p>
+      </div>
+
+      <div className="seg w-full sm:w-fit" role="group" aria-label="Who is writing">
         {(["teacher", "institution"] as Side[]).map((option) => (
           <button
             key={option}
             type="button"
+            aria-pressed={side === option}
             onClick={() => { setSide(option); setErrors({}); }}
-            className={cn(
-              "flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition-colors",
-              side === option ? "bg-surface text-ink-1 shadow-[var(--shadow-card)]" : "text-ink-3",
-            )}
+            className="flex-1 justify-center sm:flex-none"
           >
             {option === "teacher" ? "I am a teacher" : "I am hiring"}
           </button>
         ))}
-      </Row>
+      </div>
 
       <Field label="Your name" error={errors.name}>
         <input name="name" required className="field" autoComplete="name" />
       </Field>
 
-      <Row className="flex-col gap-4 sm:flex-row">
-        <Field label="Mobile number" error={errors.phone} className="flex-1">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Mobile number" error={errors.phone}>
           <input
             name="phone"
             required
@@ -113,10 +123,10 @@ export default function EnquiryForm({
             className="field"
           />
         </Field>
-        <Field label="Email (optional)" error={errors.email} className="flex-1">
+        <Field label="Email (optional)" error={errors.email}>
           <input name="email" type="email" autoComplete="email" className="field" />
         </Field>
-      </Row>
+      </div>
 
       <Field label="City" error={errors.city}>
         <input name="city" className="field" autoComplete="address-level2" />
@@ -124,8 +134,8 @@ export default function EnquiryForm({
 
       {side === "teacher" ? (
         <>
-          <Row className="flex-col gap-4 sm:flex-row">
-            <Field label="Post you are looking for" error={errors.post} className="flex-1">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Post you are looking for" error={errors.post}>
               <select name="post" className="field" defaultValue="">
                 <option value="">Choose a post</option>
                 {posts.map((post) => (
@@ -133,15 +143,15 @@ export default function EnquiryForm({
                 ))}
               </select>
             </Field>
-            <Field label="Subject" error={errors.subject} className="flex-1">
+            <Field label="Subject" error={errors.subject}>
               <input name="subject" className="field" placeholder="Physics, Mathematics…" />
             </Field>
-          </Row>
-          <Row className="flex-col gap-4 sm:flex-row">
-            <Field label="Qualification" error={errors.qualification} className="flex-1">
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Qualification" error={errors.qualification}>
               <input name="qualification" className="field" placeholder="M.Sc + B.Ed, CTET cleared" />
             </Field>
-            <Field label="Experience" error={errors.experience_band} className="flex-1">
+            <Field label="Experience" error={errors.experience_band}>
               <select name="experience_band" className="field" defaultValue="">
                 <option value="">Choose</option>
                 {experience.map((band) => (
@@ -149,23 +159,23 @@ export default function EnquiryForm({
                 ))}
               </select>
             </Field>
-          </Row>
+          </div>
           <Field label="Your CV (PDF or a photo)" error={errors.cv}>
             <input
               name="cv"
               type="file"
               accept=".pdf,.jpg,.jpeg,.png,.webp"
-              className="field file:mr-3 file:rounded-md file:border-0 file:bg-accent-soft file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-accent"
+              className="field file:mr-3 file:rounded-full file:border-0 file:bg-accent-50 file:px-3.5 file:py-1.5 file:text-sm file:font-semibold file:text-accent-text"
             />
           </Field>
         </>
       ) : (
         <>
-          <Row className="flex-col gap-4 sm:flex-row">
-            <Field label="Institution name" error={errors.institution_name} className="flex-1">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Institution name" error={errors.institution_name}>
               <input name="institution_name" required className="field" />
             </Field>
-            <Field label="Type" error={errors.institution_type} className="flex-1">
+            <Field label="Type" error={errors.institution_type}>
               <select name="institution_type" className="field" defaultValue="">
                 <option value="">Choose</option>
                 {institutions.map((entry) => (
@@ -173,7 +183,7 @@ export default function EnquiryForm({
                 ))}
               </select>
             </Field>
-          </Row>
+          </div>
           <Field label="How many vacancies?" error={errors.vacancies_count}>
             <input name="vacancies_count" type="number" min={1} className="field sm:w-40" />
           </Field>
@@ -194,13 +204,15 @@ export default function EnquiryForm({
         className="pointer-events-none absolute left-[-9999px] h-0 w-0 opacity-0"
       />
 
-      <button type="submit" className="btn btn-accent" disabled={send.isPending}>
-        {send.isPending ? "Sending…" : side === "teacher" ? "Register my interest" : "Tell us about the vacancy"}
-      </button>
-      <p className="text-xs text-ink-3">
-        We use your number to call you about {side === "teacher" ? "vacancies" : "your vacancies"} and
-        nothing else.
-      </p>
+      <div className="flex flex-col gap-3 border-t border-line-2 pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-ink-3 sm:max-w-xs">
+          We use your number to call you about {side === "teacher" ? "vacancies" : "your vacancies"} and
+          nothing else.
+        </p>
+        <button type="submit" className="btn btn-accent btn-lg" disabled={send.isPending}>
+          {send.isPending ? "Sending…" : side === "teacher" ? "Register my interest" : "Tell us about the vacancy"}
+        </button>
+      </div>
     </form>
   );
 }

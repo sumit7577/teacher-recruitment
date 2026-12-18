@@ -1,18 +1,11 @@
 "use client";
 
-import {
-  ArrowUpTrayIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ExclamationCircleIcon,
-  TrashIcon,
-} from "@heroicons/react/24/outline";
+import { ArrowUpTrayIcon, EyeIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 import QueryState from "@/components/workspace/QueryState";
 import { cn } from "@/lib/cn";
 import { ClientError } from "@/networking/error-type";
@@ -55,6 +48,9 @@ export default function DocumentLocker({
   const locker = useQuery({ queryKey, queryFn: fetch });
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [kind, setKind] = useState("");
+  const [removing, setRemoving] = useState<TeacherDocumentResp | null>(null);
+  const kindId = useId();
+  const stopRemoving = useCallback(() => setRemoving(null), []);
 
   const send = useMutation({
     mutationFn: (form: FormData) => upload(form),
@@ -73,7 +69,10 @@ export default function DocumentLocker({
 
   const withdraw = useMutation({
     mutationFn: (id: string) => remove(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () => {
+      setRemoving(null);
+      queryClient.invalidateQueries({ queryKey });
+    },
     onError: () => toast.error("That did not come off."),
   });
 
@@ -84,21 +83,19 @@ export default function DocumentLocker({
   const chosen = kind || kinds[0]?.kind || "";
 
   return (
-    <Column className="card gap-4 p-4 sm:p-5">
-      <Column className="gap-1">
-        <h2 className="font-display text-base font-bold text-ink-1">{title}</h2>
-        <p className="text-sm text-ink-2">{blurb}</p>
-      </Column>
+    <section className="card flex flex-col gap-5 p-5 sm:p-6">
+      <div>
+        <h2 className="font-display text-[1.25rem] font-semibold text-ink-1">{title}</h2>
+        <p className="mt-1 text-[13.5px] text-ink-2">{blurb}</p>
+      </div>
 
       <QueryState isLoading={locker.isLoading} error={locker.error} loadingLabel="Loading documents">
         <>
-          <Row className="flex-col gap-2.5 sm:flex-row sm:items-end">
-            <Column className="flex-1">
-              <label htmlFor={`${queryKey.join("-")}-kind`} className="label">
-                What are you uploading?
-              </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
+              <label htmlFor={kindId} className="label">What are you uploading?</label>
               <select
-                id={`${queryKey.join("-")}-kind`}
+                id={kindId}
                 value={chosen}
                 onChange={(event) => setKind(event.target.value)}
                 className="field"
@@ -107,51 +104,61 @@ export default function DocumentLocker({
                   <option key={entry.kind} value={entry.kind}>{entry.label}</option>
                 ))}
               </select>
-            </Column>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.webp"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file || !chosen) return;
-                const form = new FormData();
-                form.set("kind", chosen);
-                form.set("file", file);
-                send.mutate(form);
-                // Cleared so re-picking the same file fires change again —
-                // otherwise a failed upload cannot be retried without
-                // choosing a different file.
-                event.target.value = "";
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInput.current?.click()}
-              disabled={send.isPending || !chosen}
-              className="btn btn-accent"
-            >
-              <ArrowUpTrayIcon aria-hidden className="h-4 w-4" />
-              {send.isPending ? "Uploading…" : "Choose a file"}
-            </button>
-          </Row>
+            </div>
+            <div className="min-w-0">
+              <span className="label" aria-hidden>The file</span>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file || !chosen) return;
+                  const form = new FormData();
+                  form.set("kind", chosen);
+                  form.set("file", file);
+                  send.mutate(form);
+                  // Cleared so re-picking the same file fires change again —
+                  // otherwise a failed upload cannot be retried without
+                  // choosing a different file.
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={send.isPending || !chosen}
+                className="flex w-full items-center gap-3 rounded-[13px] border border-dashed border-line bg-paper px-3 py-2.5 text-left transition-colors hover:border-accent-200 hover:bg-accent-50 disabled:opacity-60"
+              >
+                <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-accent-100 text-accent-text">
+                  <ArrowUpTrayIcon className="h-[18px] w-[18px]" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-ink-1">
+                    {send.isPending ? "Uploading…" : "Choose a file"}
+                  </span>
+                  <span className="block truncate text-xs text-ink-3">PDF or a clear photo</span>
+                </span>
+              </button>
+            </div>
+          </div>
 
           <p className="-mt-2 text-xs text-ink-3">
             {footnote ?? "PDF or a clear photo, up to 10 MB. Uploading the same kind again replaces it."}
           </p>
 
           {held.length ? (
-            <Column className="gap-2">
+            <ul className="flex flex-col gap-2">
               {held.map((document) => (
                 <LockerRow
                   key={document.id}
                   document={document}
-                  onRemove={() => withdraw.mutate(document.id)}
+                  onRemove={() => setRemoving(document)}
                   removing={withdraw.isPending}
                 />
               ))}
-            </Column>
+            </ul>
           ) : (
             <p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-3">
               Nothing uploaded yet.
@@ -159,8 +166,35 @@ export default function DocumentLocker({
           )}
         </>
       </QueryState>
-    </Column>
+
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove the ${removing.kind_label.toLowerCase()}?`}
+          body={
+            removing.status === "verified"
+              ? "It has already been verified. If you upload it again, the office checks it again from the start."
+              : "The office will not see it any more. You can upload it again at any time."
+          }
+          confirmLabel={withdraw.isPending ? "Removing…" : "Remove it"}
+          onConfirm={() => withdraw.mutate(removing.id)}
+          onCancel={stopRemoving}
+          busy={withdraw.isPending}
+        />
+      ) : null}
+    </section>
   );
+}
+
+const CHIP: Record<string, string> = {
+  verified: "chip-ok",
+  rejected: "chip-bad",
+  pending: "chip-warn",
+};
+
+/** The file's type as the tile shows it — "PDF", "JPG" — from its address. */
+function fileType(url: string): string {
+  const match = /\.([a-z0-9]{2,4})(?:[?#]|$)/i.exec(url || "");
+  return match ? match[1].toUpperCase().replace("JPEG", "JPG") : "FILE";
 }
 
 function LockerRow({
@@ -170,45 +204,54 @@ function LockerRow({
   onRemove: () => void;
   removing: boolean;
 }) {
-  const Icon =
-    document.status === "verified" ? CheckCircleIcon
-      : document.status === "rejected" ? ExclamationCircleIcon
-        : ClockIcon;
-  const tone =
-    document.status === "verified" ? "text-ok"
-      : document.status === "rejected" ? "text-bad"
-        : "text-ink-3";
+  const line =
+    document.status === "verified"
+      ? `Verified${document.verified_by_name ? ` by ${document.verified_by_name}` : ""}`
+      : document.status === "rejected"
+        ? `Rejected${document.verified_by_name ? ` by ${document.verified_by_name}` : ""}`
+        : "Pending — the office will check it";
 
   return (
-    <Row className="flex-wrap items-center gap-3 rounded-xl border border-line p-3">
-      <Icon aria-hidden className={cn("h-5 w-5 shrink-0", tone)} />
-      <Column className="min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-sm font-semibold text-ink-1">{document.kind_label}</span>
-        <span className="text-xs text-ink-3">
-          {document.status_label}
-          {document.verified_by_name ? ` by ${document.verified_by_name}` : ""}
-        </span>
-        {document.note ? <span className="text-xs text-bad">{document.note}</span> : null}
-      </Column>
-      {document.file ? (
-        <a
-          href={document.file}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-sm font-semibold text-accent hover:underline"
-        >
-          View
-        </a>
-      ) : null}
-      <button
-        type="button"
-        onClick={onRemove}
-        disabled={removing}
-        aria-label={`Remove ${document.kind_label}`}
-        className="btn btn-ghost p-2"
+    <li className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3 sm:flex-nowrap">
+      <span
+        aria-hidden
+        className={cn(
+          "grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[10.5px] font-extrabold tracking-wide",
+          document.status === "rejected" ? "bg-bad-soft text-bad" : "bg-surface-2 text-ink-2",
+        )}
       >
-        <TrashIcon className="h-4 w-4" />
-      </button>
-    </Row>
+        {fileType(document.file)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-bold text-ink-1">{document.kind_label}</p>
+        <p className="text-xs text-ink-3">{line}</p>
+        {document.note ? <p className="mt-1 text-xs font-semibold text-bad">{document.note}</p> : null}
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <span className={cn("chip chip-dot mr-1", CHIP[document.status])}>{document.status_label}</span>
+        {document.file ? (
+          <a
+            href={document.file}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`View ${document.kind_label}`}
+            title="View"
+            className="icon-btn"
+          >
+            <EyeIcon className="h-[18px] w-[18px]" />
+          </a>
+        ) : null}
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={removing}
+          aria-label={`Remove ${document.kind_label}`}
+          title="Remove"
+          className="icon-btn hover:text-bad"
+        >
+          <TrashIcon className="h-[18px] w-[18px]" />
+        </button>
+      </div>
+    </li>
   );
 }

@@ -23,7 +23,6 @@ import type {
   SiteSettings,
   PasswordReset,
   StaffMember,
-  DocumentKind,
   PlanState,
   SchoolDocumentResp,
   StudentDocumentResp,

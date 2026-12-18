@@ -35,6 +35,9 @@ npm-debug.log*
 proposal/
 demo/
 notes/
+# The HTML redesign prototypes — design material with sample people and
+# numbers in them, same as demo/. The real app is web/.
+proto/
 
 # ── The be/ and web/ histories, archived when they were folded into this
 # monorepo. Kept on disk so nothing is lost; `mv be/.git-archive be/.git`

@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 
+import { authSiteFrom } from "@/components/auth/AuthPanel";
 import SignInForm from "@/components/auth/SignInForm";
 import { roleFromParam } from "@/Hooks/roleParam";
 import type { Role } from "@/Hooks/useSession";
+import { serverGetData } from "@/networking/server";
+import type { PublicSiteResp } from "@/networking/types";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -21,5 +24,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const asParam = one(params.as);
   const role: Role = roleFromParam(asParam);
-  return <SignInForm initialRole={role} next={one(params.next) || undefined} />;
+  // The brand and one real testimonial per side, for the panel beside the
+  // form. Public and cached; null costs the quote, not the page.
+  const site = await serverGetData<PublicSiteResp>("/v1/public/site/", { revalidate: 300 });
+  return <SignInForm initialRole={role} next={one(params.next) || undefined} site={authSiteFrom(site)} />;
 }

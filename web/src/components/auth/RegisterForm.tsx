@@ -1,18 +1,18 @@
 "use client";
 
+import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import AuthPanel from "@/components/auth/AuthPanel";
+import type { AuthSite } from "@/components/auth/AuthPanel";
+import AuthShell, { AuthBox, AuthHead, BackLink, Steps } from "@/components/auth/AuthShell";
 import { ChipPicker, TagInput } from "@/components/auth/ChipMultiSelect";
 import { PasswordField, PhoneField } from "@/components/auth/PhoneFields";
 import RoleSwitch from "@/components/auth/RoleSwitch";
-import Column from "@/components/common/Column";
 import Field from "@/components/common/Field";
-import Row from "@/components/common/Row";
 import { HOME_FOR, useMounted, useSession, type Role } from "@/Hooks/useSession";
 import ApiController from "@/networking";
 import { ClientError } from "@/networking/error-type";
@@ -20,6 +20,15 @@ import { queryClient } from "@/queryClient";
 import type { Choice, VacancyFacets } from "@/networking/types";
 
 type Step = "account" | "profile";
+
+/** The line of steps above the form. A teacher's documents are the third step,
+ *  done on their profile — named here so the next screen is no surprise. A
+ *  parent's details are filled in on their own workspace. */
+const STEPS: Partial<Record<Role, string[]>> = {
+  teacher: ["Account", "About your teaching", "Documents"],
+  school: ["Account", "Your institution"],
+  student: ["Account", "Who it’s for"],
+};
 
 /**
  * Create an account. Phone first, then the questions that decide what they see.
@@ -33,11 +42,12 @@ type Step = "account" | "profile";
  * signs in but has no profile lands straight on the profile step — `?step=profile`.
  */
 export default function RegisterForm({
-  initialRole, initialStep, facets,
+  initialRole, initialStep, facets, site,
 }: {
   initialRole: Role;
   initialStep: Step;
   facets: VacancyFacets | null;
+  site?: AuthSite;
 }) {
   const router = useRouter();
   const session = useSession();
@@ -95,93 +105,90 @@ export default function RegisterForm({
     onError: fail,
   });
 
+  const steps = STEPS[role] ?? STEPS.teacher!;
+
   if (step === "profile") {
     return (
-      <Row className="min-h-screen items-stretch bg-paper">
-        <AuthPanel role={role} />
-        <Column className="flex-1 items-center justify-center p-5 sm:p-10">
-          <div className="w-full max-w-lg">
-            {role === "school" ? (
-              <SchoolProfileStep facets={facets} onFail={fail} errors={errors} />
-            ) : (
-              <TeacherProfileStep facets={facets} onFail={fail} errors={errors} />
-            )}
-          </div>
-        </Column>
-      </Row>
+      <AuthShell role={role} site={site} wide>
+        {role === "school" ? (
+          <SchoolProfileStep facets={facets} onFail={fail} errors={errors} steps={steps} brand={site?.brand} />
+        ) : (
+          <TeacherProfileStep facets={facets} onFail={fail} errors={errors} steps={steps} brand={site?.brand} />
+        )}
+      </AuthShell>
     );
   }
 
   return (
-    <Row className="min-h-screen items-stretch bg-paper">
-      <AuthPanel role={role} />
-      <Column className="flex-1 items-center justify-center p-5 sm:p-10">
-        <Column className="w-full max-w-sm gap-6">
-          <Column className="gap-1.5">
-            <Link href="/" className="w-fit text-sm font-semibold text-ink-3 hover:text-accent">
-              ← Back to the website
-            </Link>
-            <h1 className="font-display text-2xl font-extrabold text-ink-1">Create an account</h1>
-            <p className="text-sm text-ink-2">
-              {role === "school"
-                ? "Register your institution. We verify it before your vacancies go live."
-                : "Takes about two minutes. Your mobile number is your login."}
-            </p>
-          </Column>
+    <AuthShell role={role} site={site}>
+      <BackLink />
 
-          <RoleSwitch
-            value={role}
-            onChange={(next) => { setRole(next); setStep("account"); setErrors({}); }}
-          />
+      <AuthHead
+        brand={site?.brand}
+        mark="phone"
+        title="Create an account"
+        sub={
+          role === "school"
+            ? "Register your institution. We verify it before your vacancies go live."
+            : "Takes about two minutes. Your mobile number is your login."
+        }
+      />
 
-          <form
-            className="card flex flex-col gap-4 p-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              createAccount.mutate();
-            }}
-          >
-            <PhoneField
-              value={phone}
-              onChange={(value) => { setPhone(value); setErrors({}); }}
-              error={errors.phone}
-            />
-            <PasswordField
-              value={password}
-              onChange={(value) => { setPassword(value); setErrors({}); }}
-              error={errors.password}
-              label="Choose a password"
-              autoComplete="new-password"
-              hint="At least 8 characters. You will need it every time you sign in."
-            />
-            <button
-              type="submit"
-              className="btn btn-accent"
-              disabled={createAccount.isPending || phone.length !== 10 || password.length < 8}
-            >
-              {createAccount.isPending ? "Creating your account…" : "Create account"}
-            </button>
-          </form>
+      <RoleSwitch
+        value={role}
+        onChange={(next) => { setRole(next); setStep("account"); setErrors({}); }}
+      />
 
-          <p className="border-t border-line pt-4 text-sm text-ink-3">
-            Already registered?{" "}
-            <Link href={`/login?as=${role}`} className="font-semibold text-accent hover:underline">
-              Sign in
-            </Link>
-          </p>
-        </Column>
-      </Column>
-    </Row>
+      <Steps steps={steps} current={0} />
+
+      <AuthBox
+        onSubmit={(event) => {
+          event.preventDefault();
+          createAccount.mutate();
+        }}
+      >
+        <PhoneField
+          value={phone}
+          onChange={(value) => { setPhone(value); setErrors({}); }}
+          error={errors.phone}
+        />
+        <PasswordField
+          value={password}
+          onChange={(value) => { setPassword(value); setErrors({}); }}
+          error={errors.password}
+          label="Choose a password"
+          autoComplete="new-password"
+          hint="At least 8 characters. You will need it every time you sign in."
+        />
+        <button
+          type="submit"
+          className="btn btn-accent btn-lg mt-1 w-full"
+          disabled={createAccount.isPending || phone.length !== 10 || password.length < 8}
+        >
+          {createAccount.isPending ? "Creating your account…" : "Create account"}
+          {createAccount.isPending ? null : <ArrowRightIcon aria-hidden className="h-4 w-4" />}
+        </button>
+      </AuthBox>
+
+      <p className="text-center text-[14.5px] text-ink-3">
+        Already registered?{" "}
+        <Link href={`/login?as=${role}`} className="font-bold text-accent hover:underline">
+          Sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }
 
 /** The four things that decide which vacancies a teacher will ever see. */
 function TeacherProfileStep({
-  facets, onFail, errors,
+  facets, onFail, errors, steps, brand,
 }: {
   facets: VacancyFacets | null;
   onFail: (error: unknown) => void;
   errors: Record<string, string>;
+  steps: string[];
+  brand?: string;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -214,89 +221,93 @@ function TeacherProfileStep({
   const quals: Choice[] = facets?.taxonomy.qualifications ?? [];
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => { event.preventDefault(); save.mutate(); }}
-    >
-      <Column className="gap-1.5">
-        <h1 className="font-display text-2xl font-extrabold text-ink-1">A little about your teaching</h1>
-        <p className="text-sm text-ink-2">
-          Four questions. They decide which vacancies you see — you can change any of
-          them later.
-        </p>
-      </Column>
-
-      <Field label="Your full name" error={errors.name}>
-        <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" className="field" />
-      </Field>
-
-      <Field label="The post you are looking for" error={errors.post}>
-        <select value={post} onChange={(e) => setPost(e.target.value)} required className="field">
-          <option value="">Choose a post</option>
-          {posts.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
-          ))}
-        </select>
-      </Field>
-
-      <Field
-        label="Subjects you teach"
-        hint="Type one and press Enter. Up to six."
-        error={errors.subjects}
-        group
+    <>
+      <AuthHead
+        brand={brand}
+        mark="phone"
+        title={<>A little about your <em className="hl">teaching</em></>}
+        sub="Four questions. They decide which vacancies you see — you can change any of them later."
+      />
+      <Steps steps={steps} current={1} />
+      <AuthBox
+        className="gap-[18px]"
+        onSubmit={(event) => { event.preventDefault(); save.mutate(); }}
       >
-        <TagInput value={subjects} onChange={setSubjects} placeholder="Physics, Mathematics…" />
-      </Field>
-
-      <Field label="What you hold" hint="Everything that applies." error={errors.qualifications} group>
-        <ChipPicker options={quals} value={qualifications} onChange={setQualifications} />
-      </Field>
-
-      <Row className="flex-col gap-4 sm:flex-row">
-        <Field label="Your city" error={errors.city} className="flex-1">
-          <input value={city} onChange={(e) => setCity(e.target.value)} required className="field" />
+        <Field label="Your full name" error={errors.name}>
+          <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" className="field" />
         </Field>
-        <Field label="Years of experience" error={errors.experience_years} className="sm:w-40">
+
+        <Field label="The post you are looking for" error={errors.post}>
+          <select value={post} onChange={(e) => setPost(e.target.value)} required className="field">
+            <option value="">Choose a post</option>
+            {posts.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </Field>
+
+        <Field
+          label="Subjects you teach"
+          hint="Type one and press Enter. Up to six."
+          error={errors.subjects}
+          group
+        >
+          <TagInput value={subjects} onChange={setSubjects} placeholder="Physics, Mathematics…" label="Add a subject" />
+        </Field>
+
+        <Field label="What you hold" hint="Everything that applies." error={errors.qualifications} group>
+          <ChipPicker options={quals} value={qualifications} onChange={setQualifications} />
+        </Field>
+
+        <div className="grid gap-[18px] sm:grid-cols-2">
+          <Field label="Your city" error={errors.city}>
+            <input value={city} onChange={(e) => setCity(e.target.value)} required className="field" />
+          </Field>
+          <Field label="Years of experience" error={errors.experience_years}>
+            <input
+              value={years}
+              onChange={(e) => setYears(e.target.value.replace(/[^\d.]/g, ""))}
+              inputMode="decimal"
+              className="field tabular-nums"
+            />
+          </Field>
+        </div>
+
+        <label className="flex cursor-pointer items-start gap-3 text-[14.5px] leading-snug text-ink-2">
           <input
-            value={years}
-            onChange={(e) => setYears(e.target.value.replace(/[^\d.]/g, ""))}
-            inputMode="decimal"
-            className="field"
+            type="checkbox"
+            checked={relocate}
+            onChange={(e) => setRelocate(e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent)]"
           />
-        </Field>
-      </Row>
+          I would move for the right post — show me vacancies in other cities too
+        </label>
 
-      <label className="flex items-start gap-2.5 text-sm text-ink-2">
-        <input
-          type="checkbox"
-          checked={relocate}
-          onChange={(e) => setRelocate(e.target.checked)}
-          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-        />
-        I would move for the right post — show me vacancies in other cities too
-      </label>
-
-      <button
-        type="submit"
-        className="btn btn-accent"
-        disabled={save.isPending || !post || !name || !city}
-      >
-        {save.isPending ? "Saving…" : "Finish"}
-      </button>
-      <p className="text-xs text-ink-3">
-        Your CV and certificates come next — you can apply as soon as the CV is up.
-      </p>
-    </form>
+        <button
+          type="submit"
+          className="btn btn-accent btn-lg w-full"
+          disabled={save.isPending || !post || !name || !city}
+        >
+          {save.isPending ? "Saving…" : "Finish"}
+          {save.isPending ? null : <ArrowRightIcon aria-hidden className="h-4 w-4" />}
+        </button>
+        <p className="text-center text-[12.5px] leading-normal text-ink-3">
+          Your CV and certificates come next — you can apply as soon as the CV is up.
+        </p>
+      </AuthBox>
+    </>
   );
 }
 
 /** A school is asked for its name, type, board and contact person instead. */
 function SchoolProfileStep({
-  facets, onFail, errors,
+  facets, onFail, errors, steps, brand,
 }: {
   facets: VacancyFacets | null;
   onFail: (error: unknown) => void;
   errors: Record<string, string>;
+  steps: string[];
+  brand?: string;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -326,78 +337,80 @@ function SchoolProfileStep({
   });
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => { event.preventDefault(); save.mutate(); }}
-    >
-      <Column className="gap-1.5">
-        <h1 className="font-display text-2xl font-extrabold text-ink-1">About your institution</h1>
-        <p className="text-sm text-ink-2">
-          We verify every institution before its vacancies go live — usually within a
-          day. You can post in the meantime.
-        </p>
-      </Column>
-
-      <Field label="Institution name" error={errors.name}>
-        <input value={name} onChange={(e) => setName(e.target.value)} required className="field" />
-      </Field>
-
-      <Row className="flex-col gap-4 sm:flex-row">
-        <Field label="Type" error={errors.institution_type} className="flex-1">
-          <select value={type} onChange={(e) => setType(e.target.value)} className="field">
-            {(facets?.taxonomy.institutions ?? []).map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
+    <>
+      <AuthHead
+        brand={brand}
+        mark="phone"
+        title={<>About your <em className="hl">institution</em></>}
+        sub="We verify every institution before its vacancies go live — usually within a day. You can post in the meantime."
+      />
+      <Steps steps={steps} current={1} />
+      <AuthBox
+        className="gap-[18px]"
+        onSubmit={(event) => { event.preventDefault(); save.mutate(); }}
+      >
+        <Field label="Institution name" error={errors.name}>
+          <input value={name} onChange={(e) => setName(e.target.value)} required className="field" />
         </Field>
-        <Field label="Board or affiliation" error={errors.board} className="flex-1">
-          <select value={board} onChange={(e) => setBoard(e.target.value)} className="field">
-            <option value="">Choose</option>
-            {(facets?.taxonomy.boards ?? []).map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </Field>
-      </Row>
 
-      <Field label="City" error={errors.city}>
-        <input value={city} onChange={(e) => setCity(e.target.value)} required className="field" />
-      </Field>
+        <div className="grid gap-[18px] sm:grid-cols-2">
+          <Field label="Type" error={errors.institution_type}>
+            <select value={type} onChange={(e) => setType(e.target.value)} className="field">
+              {(facets?.taxonomy.institutions ?? []).map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Board or affiliation" error={errors.board}>
+            <select value={board} onChange={(e) => setBoard(e.target.value)} className="field">
+              <option value="">Choose</option>
+              {(facets?.taxonomy.boards ?? []).map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
 
-      <Row className="flex-col gap-4 sm:flex-row">
-        <Field label="Contact person" error={errors.contact_person} className="flex-1">
-          <input value={person} onChange={(e) => setPerson(e.target.value)} required className="field" />
+        <Field label="City" error={errors.city}>
+          <input value={city} onChange={(e) => setCity(e.target.value)} required className="field" />
         </Field>
-        <Field label="Their designation" error={errors.designation} className="flex-1">
+
+        <div className="grid gap-[18px] sm:grid-cols-2">
+          <Field label="Contact person" error={errors.contact_person}>
+            <input value={person} onChange={(e) => setPerson(e.target.value)} required className="field" />
+          </Field>
+          <Field label="Their designation" error={errors.designation}>
+            <input
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+              placeholder="Principal, Director…"
+              className="field"
+            />
+          </Field>
+        </div>
+
+        <Field
+          label="Office phone"
+          hint="The switchboard — printed on your vacancies. Not your own number."
+          error={errors.office_phone}
+        >
           <input
-            value={designation}
-            onChange={(e) => setDesignation(e.target.value)}
-            placeholder="Principal, Director…"
+            value={officePhone}
+            onChange={(e) => setOfficePhone(e.target.value)}
+            inputMode="tel"
             className="field"
           />
         </Field>
-      </Row>
 
-      <Field
-        label="Office phone"
-        hint="The switchboard — printed on your vacancies. Not your own number."
-        error={errors.office_phone}
-      >
-        <input
-          value={officePhone}
-          onChange={(e) => setOfficePhone(e.target.value)}
-          inputMode="tel"
-          className="field"
-        />
-      </Field>
-
-      <button
-        type="submit"
-        className="btn btn-accent"
-        disabled={save.isPending || !name || !city || !person}
-      >
-        {save.isPending ? "Saving…" : "Register our institution"}
-      </button>
-    </form>
+        <button
+          type="submit"
+          className="btn btn-accent btn-lg w-full"
+          disabled={save.isPending || !name || !city || !person}
+        >
+          {save.isPending ? "Saving…" : "Register our institution"}
+          {save.isPending ? null : <ArrowRightIcon aria-hidden className="h-4 w-4" />}
+        </button>
+      </AuthBox>
+    </>
   );
 }

@@ -25,7 +25,9 @@ export default function BrandStyle({ settings }: { settings: SiteSettings | null
   const deep = hex(settings.deep_colour, "#14283f");
   // Only emit the override when it differs from the stylesheet default, so the
   // common case ships no inline style at all.
-  if (accent === "#f0682b" && deep === "#14283f") return null;
+  // Case-insensitive: the panel stores "#F0682B", and comparing it to the
+  // lowercase default used to emit the override on every page for nothing.
+  if (accent.toLowerCase() === "#f0682b" && deep.toLowerCase() === "#14283f") return null;
   return (
     <style
       dangerouslySetInnerHTML={{ __html: `:root{--accent:${accent};--deep:${deep}}` }}

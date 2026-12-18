@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
 import VacancyForm, { emptyDraft, toPayload, type VacancyDraft } from "@/components/workspace/VacancyForm";
 import ApiController from "@/networking";
@@ -86,43 +85,50 @@ export default function NewSchoolVacancy() {
     <QueryState isLoading={school.isLoading} error={school.error} loadingLabel="Loading">
       {school.data ? (
         <>
-          <Column className="gap-1">
-            <h2 className="font-display text-lg font-bold text-ink-1">Post a vacancy</h2>
-            <p className="text-sm text-ink-2">
-              The card on the right is what teachers will see. Matching teachers get a
-              notification when it goes live.
-            </p>
-          </Column>
+          <PageHeader
+            title="Post a vacancy"
+            sub="The card on the right is what teachers will see. Matching teachers get a notification when it goes live."
+            back={{ href: "/school/vacancies", label: "Our vacancies" }}
+          />
 
+          {/* The save bar goes in the form's own column (`after`), so it sticks
+              under the form and beside the preview rather than across both. */}
           <VacancyForm
             draft={draft}
             onChange={setDraft}
             facets={facets.data ?? null}
             institutionName={school.data.name}
             institutionInitials={school.data.initials}
+            after={
+              <div className="savebar">
+                <span className="text-sm text-ink-3">
+                  {!ready
+                    ? "A title, a post and a city are needed."
+                    : school.data.is_verified
+                      ? "Ready to go on the board."
+                      : "It stays a draft until our office verifies your institution."}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => save(false)}
+                    disabled={!ready || create.isPending}
+                    className="btn btn-outline"
+                  >
+                    Save as a draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => save(true)}
+                    disabled={!ready || create.isPending}
+                    className="btn btn-accent"
+                  >
+                    {create.isPending ? "Saving…" : "Publish it"}
+                  </button>
+                </div>
+              </div>
+            }
           />
-
-          <Row className="sticky bottom-0 flex-wrap items-center justify-end gap-2.5 border-t border-line bg-paper/95 py-3 backdrop-blur">
-            {!ready ? (
-              <span className="mr-auto text-sm text-ink-3">A title, a post and a city are needed.</span>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => save(false)}
-              disabled={!ready || create.isPending}
-              className="btn btn-outline"
-            >
-              Save as a draft
-            </button>
-            <button
-              type="button"
-              onClick={() => save(true)}
-              disabled={!ready || create.isPending}
-              className="btn btn-accent"
-            >
-              {create.isPending ? "Saving…" : "Publish it"}
-            </button>
-          </Row>
         </>
       ) : null}
     </QueryState>

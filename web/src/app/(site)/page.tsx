@@ -1,20 +1,28 @@
 import {
   AcademicCapIcon,
   ArrowRightIcon,
-  CheckBadgeIcon,
-  DocumentCheckIcon,
-  PresentationChartBarIcon,
+  BuildingLibraryIcon,
+  ChatBubbleOvalLeftEllipsisIcon,
+  HomeIcon,
+  PhoneIcon,
 } from "@heroicons/react/24/outline";
 import Link from "next/link";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
-import HomeSearch from "@/components/site/HomeSearch";
-import VacancyCard from "@/components/site/VacancyCard";
+import Accent from "@/components/site/Accent";
+import Closer from "@/components/site/Closer";
 import FaqSection from "@/components/site/FaqSection";
+import HeroVisual from "@/components/site/HeroVisual";
+import HomeSearch from "@/components/site/HomeSearch";
+import InstitutionBand from "@/components/site/InstitutionBand";
+import { shortPost } from "@/components/site/levels";
+import PostLadder from "@/components/site/PostLadder";
+import StatsBand from "@/components/site/StatsBand";
 import StoriesSection from "@/components/site/StoriesSection";
+import TeacherJourney from "@/components/site/TeacherJourney";
+import VacancyCard from "@/components/site/VacancyCard";
+import { cn } from "@/lib/cn";
 import { serverGet, serverGetData } from "@/networking/server";
-import type { Paginated, PublicSiteResp, VacancyCard as Vacancy, VacancyFacets } from "@/networking/types";
+import type { Paginated, PublicSiteResp, SiteSettings, VacancyCard as Vacancy, VacancyFacets } from "@/networking/types";
 
 /**
  * Home.
@@ -25,7 +33,8 @@ import type { Paginated, PublicSiteResp, VacancyCard as Vacancy, VacancyFacets }
  *
  * Every number on this page is live. "47 vacancies" printed over an empty board
  * is the worst possible first impression, and a hard-coded figure becomes that
- * the first week nobody updates it.
+ * the first week nobody updates it. Every section with nothing to show is left
+ * out rather than shown empty.
  */
 export default async function HomePage() {
   const [site, facets, featured] = await Promise.all([
@@ -36,195 +45,214 @@ export default async function HomePage() {
 
   const settings = site?.settings ?? null;
   const live = site?.live_vacancies ?? 0;
-  const posts = facets?.taxonomy.posts ?? [];
   const cities = facets?.city ?? [];
-  const testimonial = (site?.testimonials ?? [])[0] ?? null;
-  // Featured first; if the client has not featured anything yet the newest posts
-  // are a better Home page than an empty section.
-  const cards = (featured?.results ?? []).slice(0, 4);
+  const cards = (featured?.results ?? []).slice(0, 6);
+  const headline = settings?.about_heading?.trim() || "The right teacher, before the session starts.";
+
+  // "Popular" searches are what the board actually has most of — the three
+  // biggest subjects and the two biggest posts — so a chip never leads nowhere.
+  const popularSubjects = [...(facets?.subject ?? [])].sort((a, b) => b.count - a.count).slice(0, 3);
+  const popularPosts = [...(facets?.post ?? [])]
+    .filter((post) => post.value !== "non_teaching" && post.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 2);
 
   return (
     <>
       {/* ── hero ─────────────────────────────────────────────────────────── */}
-      <section className="bg-deep text-deep-ink">
-        <Column className="mx-auto w-full max-w-6xl gap-7 px-4 py-14 sm:px-6 sm:py-20">
-          <Column className="max-w-3xl gap-4">
+      <section className="s-hero">
+        <div className="s-wrap s-hero-grid">
+          <div>
             {live > 0 ? (
-              <Row className="w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[13px] font-semibold">
-                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-                {live} {live === 1 ? "vacancy" : "vacancies"} open now
-              </Row>
+              <span className="s-pill-live">
+                <span aria-hidden className="s-live-dot" />
+                <span>
+                  <b className="tabular-nums">{live}</b> verified {live === 1 ? "vacancy" : "vacancies"} open
+                </span>
+              </span>
             ) : null}
-            <h1 className="font-display text-3xl font-extrabold leading-[1.1] sm:text-5xl">
-              {settings?.about_heading || "Teachers for schools, colleges and universities"}
+            <h1 className="s-display s-h1">
+              <Accent text={headline} underline />
             </h1>
-            <p className="max-w-2xl text-[15px] leading-relaxed text-white/75 sm:text-lg">
+            <p className="s-lede">
               {settings?.tagline ||
                 "Pre-primary to principal. Qualifications verified, demo classes arranged, and the post filled before the session starts."}
             </p>
-          </Column>
 
-          <div className="max-w-3xl">
             <HomeSearch cities={cities} />
+
+            {popularSubjects.length || popularPosts.length ? (
+              <nav className="s-popular" aria-label="Popular searches">
+                <span>Popular:</span>
+                {popularSubjects.map((subject) => (
+                  <Link key={`s-${subject.value}`} href={`/jobs?subject=${encodeURIComponent(subject.value)}`}>
+                    {subject.value}
+                  </Link>
+                ))}
+                {popularPosts.map((post) => (
+                  <Link key={`p-${post.value}`} href={`/jobs?post=${post.value}`}>
+                    {shortPost(post.label ?? post.value)}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
           </div>
 
-          {settings?.stats?.length ? (
-            <Row className="flex-wrap gap-x-10 gap-y-5 pt-2">
-              {settings.stats.map((stat) => (
-                <Column key={stat.label} className="gap-0.5">
-                  <span className="font-display text-2xl font-extrabold sm:text-3xl">{stat.value}</span>
-                  <span className="text-[13px] font-medium text-white/70">{stat.label}</span>
-                  {stat.note ? <span className="text-xs text-white/50">{stat.note}</span> : null}
-                </Column>
-              ))}
-            </Row>
-          ) : null}
-        </Column>
+          <HeroVisual since={settings?.established_year ?? null} />
+        </div>
       </section>
 
-      {/* ── how it works, for teachers ───────────────────────────────────── */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-        <Column className="gap-8">
-          <Column className="max-w-2xl gap-2">
-            <h2 className="font-display text-2xl font-extrabold text-ink-1 sm:text-3xl">
-              One profile. Every vacancy you qualify for.
-            </h2>
-            <p className="text-[15px] text-ink-2">
-              Upload your CV and certificates once. You see only the posts that match your
-              qualification, and you apply in a single tap.
-            </p>
-          </Column>
+      {/* ── numbers + who we hire for ────────────────────────────────────── */}
+      <StatsBand
+        stats={settings?.stats ?? []}
+        institutions={(featured?.results ?? []).map((vacancy) => vacancy.institution)}
+      />
 
-          <Row className="grid gap-4 grid-cols-1 sm:grid-cols-3">
-            {[
-              {
-                Icon: AcademicCapIcon,
-                title: "Matched on qualification",
-                body: "B.Ed, D.El.Ed, NTT, CTET, NET, SET, PhD or RCI — we filter by what you hold, not by keywords.",
-              },
-              {
-                Icon: DocumentCheckIcon,
-                title: "Documents checked once",
-                body: "Your certificates are verified by our office and reused for every application.",
-              },
-              {
-                Icon: PresentationChartBarIcon,
-                title: "Demo class, prepared",
-                body: "You get the topic and the grade in advance — in the app, the moment it is fixed.",
-              },
-            ].map(({ Icon, title, body }) => (
-              <Column key={title} className="card gap-3 p-5">
-                <span aria-hidden className="grid h-10 w-10 place-items-center rounded-xl bg-accent-soft">
-                  <Icon className="h-5 w-5 text-accent" />
-                </span>
-                <h3 className="font-display text-base font-bold text-ink-1">{title}</h3>
-                <p className="text-sm leading-relaxed text-ink-2">{body}</p>
-              </Column>
-            ))}
-          </Row>
-        </Column>
+      {/* ── three ways in ────────────────────────────────────────────────── */}
+      <section className="s-section" aria-labelledby="ways-heading">
+        <div className="s-wrap">
+          <div className="s-sec-head">
+            <div>
+              <span className="eyebrow eyebrow-rule">Start here</span>
+              <h2 id="ways-heading" className="s-display s-h2 text-ink-1">
+                One office. <em className="hl">Three</em> ways in.
+              </h2>
+            </div>
+            <p className="s-lede max-w-[420px]">
+              Whether you teach, hire, or need a tutor at home — every teacher you meet through us has had
+              their certificates checked first.
+            </p>
+          </div>
+          <div className="s-aud">
+            <Link href="/jobs" className="s-tile s-tile-teacher">
+              <span aria-hidden className="s-tile-n">01</span>
+              <span aria-hidden className="s-tile-ico"><AcademicCapIcon /></span>
+              <h3 className="s-display">I’m a teacher</h3>
+              <p>
+                One profile, matched on what you hold — B.Ed, CTET, NET, PhD. Apply in a tap; the demo-class
+                topic arrives in the app.
+              </p>
+              <ul>
+                <li className="chip">PRT → Principal</li>
+                <li className="chip">Matched on qualification</li>
+              </ul>
+              <span className="s-tile-go">Find teaching jobs <ArrowRightIcon aria-hidden /></span>
+            </Link>
+            <Link href="/institutions" className="s-tile s-tile-inst">
+              <span aria-hidden className="s-tile-n">02</span>
+              <span aria-hidden className="s-tile-ico"><BuildingLibraryIcon /></span>
+              <h3 className="s-display">I’m hiring</h3>
+              <p>
+                Tell us the post. Get a shortlist with documents already verified and the demo class
+                arranged.
+              </p>
+              <ul>
+                <li className="chip">Schools</li>
+                <li className="chip">Colleges</li>
+                <li className="chip">Coaching</li>
+              </ul>
+              <span className="s-tile-go">How it works for institutions <ArrowRightIcon aria-hidden /></span>
+            </Link>
+            <Link href="/tuition" className="s-tile s-tile-parent">
+              <span aria-hidden className="s-tile-n">03</span>
+              <span aria-hidden className="s-tile-ico"><HomeIcon /></span>
+              <h3 className="s-display">I need a tutor</h3>
+              <p>
+                Post what your child needs. Verified teachers nearby ask to take it — and you choose who to
+                speak to. Nothing is public.
+              </p>
+              <ul>
+                <li className="chip">Class 1–12</li>
+                <li className="chip">Your consent first</li>
+              </ul>
+              <span className="s-tile-go">Find a home tutor <ArrowRightIcon aria-hidden /></span>
+            </Link>
+          </div>
+        </div>
       </section>
 
       {/* ── featured vacancies ───────────────────────────────────────────── */}
       {cards.length ? (
-        <section className="mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6">
-          <Column className="gap-6">
-            <Row className="flex-wrap items-end justify-between gap-3">
-              <Column className="gap-1">
-                <h2 className="font-display text-2xl font-extrabold text-ink-1 sm:text-3xl">
-                  Open vacancies
+        <section className="s-section pt-0" aria-labelledby="open-heading">
+          <div className="s-wrap">
+            <div className="s-sec-head mb-6">
+              <div>
+                <span className="eyebrow eyebrow-rule">Open now</span>
+                <h2 id="open-heading" className="s-display s-h2 text-ink-1">
+                  Vacancies, <em className="hl">verified</em> before they’re listed.
                 </h2>
-                <p className="text-[15px] text-ink-2">Every post is verified before it is listed.</p>
-              </Column>
+              </div>
               <Link href="/jobs" className="btn btn-outline">
-                See all {live} <ArrowRightIcon aria-hidden className="h-4 w-4" />
+                See all{live ? <span className="tabular-nums"> {live}</span> : null}
+                <ArrowRightIcon aria-hidden className="h-4 w-4" />
               </Link>
-            </Row>
-            <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+            </div>
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-4 md:grid-cols-2",
+                cards.length === 4 ? "xl:grid-cols-4" : "lg:grid-cols-3",
+              )}
+            >
               {cards.map((vacancy) => (
                 <VacancyCard key={vacancy.id} vacancy={vacancy} />
               ))}
             </div>
-          </Column>
+          </div>
         </section>
       ) : null}
 
-      {/* ── the posts we fill ────────────────────────────────────────────── */}
-      {posts.length ? (
-        <section className="border-y border-line bg-surface">
-          <Column className="mx-auto w-full max-w-6xl gap-6 px-4 py-14 sm:px-6">
-            <Column className="max-w-2xl gap-2">
-              <h2 className="font-display text-2xl font-extrabold text-ink-1 sm:text-3xl">
-                The posts we fill
-              </h2>
-              <p className="text-[15px] text-ink-2">
-                The way a principal thinks about a vacancy — not a list of job categories.
-              </p>
-            </Column>
-            <Row className="flex-wrap gap-2.5">
-              {posts.map((post) => {
-                const tally = facets?.post.find((entry) => entry.value === post.value)?.count ?? 0;
-                return (
-                  <Link
-                    key={post.value}
-                    href={`/jobs?post=${post.value}`}
-                    className="chip hover:border-accent hover:text-accent"
-                  >
-                    {post.label}
-                    {tally ? <span className="text-ink-3">{tally}</span> : null}
-                  </Link>
-                );
-              })}
-            </Row>
-          </Column>
-        </section>
-      ) : null}
+      {/* ── the post ladder ──────────────────────────────────────────────── */}
+      <PostLadder facets={facets} />
+
+      {/* ── for teachers ─────────────────────────────────────────────────── */}
+      <TeacherJourney steps={site?.process ?? []} />
 
       {/* ── for institutions ─────────────────────────────────────────────── */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-        <Row className="card flex-col items-start justify-between gap-6 p-6 sm:p-9 md:flex-row md:items-center">
-          <Column className="max-w-xl gap-3">
-            <Row className="w-fit items-center gap-2 rounded-full bg-ok-soft px-3 py-1 text-[13px] font-semibold text-ok">
-              <CheckBadgeIcon aria-hidden className="h-4 w-4" />
-              For schools, colleges and universities
-            </Row>
-            <h2 className="font-display text-2xl font-extrabold text-ink-1 sm:text-3xl">
-              Tell us the post. We handle the rest.
-            </h2>
-            <p className="text-[15px] leading-relaxed text-ink-2">
-              Shortlists with documents already verified, demo classes coordinated, police
-              verification on request, and a replacement within the same session if a placement
-              does not work out.
-            </p>
-          </Column>
-          <Column className="w-full gap-2.5 sm:w-auto">
-            <Link href="/institutions" className="btn btn-deep">How it works</Link>
-            <Link href="/contact?as=institution" className="btn btn-outline">Tell us about a vacancy</Link>
-          </Column>
-        </Row>
-      </section>
+      <InstitutionBand steps={site?.process ?? []} id="institutions" />
 
-      {/* ── placements, then the questions they raise ───────────────────── */}
-      <StoriesSection stories={site?.stories ?? []} />
+      {/* ── placements, the quotes, then the questions they raise ────────── */}
+      <StoriesSection stories={site?.stories ?? []} testimonials={site?.testimonials ?? []} />
 
-      {/* ── one testimonial ─────────────────────────────────────────────── */}
-      {testimonial ? (
-        <section className="mx-auto w-full max-w-4xl px-4 py-14 sm:px-6">
-          <Column className="gap-5 text-center">
-            <blockquote className="font-display text-xl font-bold leading-snug text-ink-1 sm:text-2xl">
-              “{testimonial.quote}”
-            </blockquote>
-            <Column className="gap-0.5">
-              <span className="text-sm font-semibold text-ink-1">{testimonial.author}</span>
-              <span className="text-sm text-ink-3">
-                {[testimonial.author_role, testimonial.institution].filter(Boolean).join(", ")}
-              </span>
-            </Column>
-          </Column>
-        </section>
-      ) : null}
+      <FaqSection faqs={site?.faqs ?? []} aside={<AskTheOffice settings={settings} />} />
 
-      <FaqSection faqs={site?.faqs ?? []} />
+      <Closer />
     </>
+  );
+}
+
+/** The card under the FAQ heading. Only the ways in that the panel has filled. */
+function AskTheOffice({ settings }: { settings: SiteSettings | null }) {
+  return (
+    <div className="s-help">
+      <b>Not here? Ask the office.</b>
+      <p>
+        {settings?.office_hours ? `${settings.office_hours}. ` : ""}
+        Someone who places teachers for a living picks up.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {settings?.phone ? (
+          <a href={`tel:${settings.phone}`} className="btn btn-deep btn-sm">
+            <PhoneIcon aria-hidden className="h-4 w-4" />
+            Call the office
+          </a>
+        ) : (
+          <Link href="/contact" className="btn btn-deep btn-sm">
+            <PhoneIcon aria-hidden className="h-4 w-4" />
+            Contact the office
+          </Link>
+        )}
+        {settings?.whatsapp ? (
+          <a
+            href={`https://wa.me/${settings.whatsapp.replace(/\D/g, "")}`}
+            className="btn btn-outline btn-sm"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <ChatBubbleOvalLeftEllipsisIcon aria-hidden className="h-4 w-4" />
+            WhatsApp
+          </a>
+        ) : null}
+      </div>
+    </div>
   );
 }

@@ -327,8 +327,10 @@ export interface PlanState {
   interests_used: number;
 }
 
-export interface SchoolDocumentResp extends TeacherDocumentResp {}
-export interface StudentDocumentResp extends TeacherDocumentResp {}
+/** The same row shape as a teacher's document — named apart so a school or
+ *  student screen reads as what it is. Type aliases, not empty interfaces. */
+export type SchoolDocumentResp = TeacherDocumentResp;
+export type StudentDocumentResp = TeacherDocumentResp;
 
 export interface TeacherPanelResp extends TeacherProfileResp {
   internal_note: string;

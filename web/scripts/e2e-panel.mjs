@@ -77,6 +77,12 @@ try {
   const loginBody = await page.textContent("body");
   check("the staff door has no role switch", !loginBody.includes("I am hiring"));
   check("it says office sign-in", loginBody.includes("Office sign-in"));
+  // Wait for React to own the inputs: text typed into the server-rendered HTML
+  // before hydration never reaches component state, and "Sign in" stays disabled.
+  await page.waitForFunction(() => {
+    const el = document.querySelector("#phone");
+    return !!el && Object.keys(el).some((k) => k.startsWith("__reactProps"));
+  });
   await page.fill("#phone", STAFF_PHONE);
   await page.fill("#password", PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();

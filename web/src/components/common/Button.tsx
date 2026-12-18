@@ -3,7 +3,7 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
-type Variant = "accent" | "deep" | "outline" | "ghost";
+type Variant = "accent" | "deep" | "outline" | "ghost" | "glass" | "ok" | "danger";
 type Size = "sm" | "md" | "lg";
 
 interface Props {
@@ -19,21 +19,10 @@ interface Props {
   full?: boolean;
 }
 
-const SIZES: Record<Size, string> = {
-  sm: "px-3 py-1.5 text-sm",
-  md: "",
-  lg: "px-6 py-3 text-base",
-};
+const SIZES: Record<Size, string> = { sm: "btn-sm", md: "", lg: "btn-lg" };
 
-/**
- * One button. The variants map to the `.btn-*` classes in globals.css rather than
- * carrying their own colours, so the client changing their accent in the panel
- * changes every button on the site.
- *
- * `href` renders a `next/link` instead of a `<button>` — a navigation that looks
- * like a button should still be a link, so it opens in a new tab on
- * middle-click and is read as a link by a screen reader.
- */
+/** The `.btn` classes as a component, for when a link and a button must look
+ *  identical. Plain `className="btn btn-accent"` is just as good elsewhere. */
 export const Button: React.FC<Props> = ({
   children, variant = "accent", size = "md", className = "",
   href, onClick, type = "button", disabled, loading, full,

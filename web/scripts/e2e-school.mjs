@@ -165,7 +165,10 @@ print(Application.objects.get(pk="${applied}").stage)`);
   console.log("\n── book the demo class ──");
   await page.getByRole("button", { name: "Book the demo class" }).click();
   await page.waitForSelector('input[type="datetime-local"]', { timeout: 15000 });
-  await page.fill('input[type="datetime-local"]', "2026-11-24T10:30");
+  // A week from today: the API refuses a demo class in the past, and a fixed
+  // date in this file is one that silently starts failing the day it passes.
+  const demoAt = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) + "T10:30";
+  await page.fill('input[type="datetime-local"]', demoAt);
   await page.getByLabel("Topic").fill("Tenses and voice");
   await page.getByLabel("Class", { exact: true }).fill("Class VIII");
   await page.getByRole("button", { name: "Book it" }).click();

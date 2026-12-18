@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 
+import { authSiteFrom } from "@/components/auth/AuthPanel";
 import ForgotPasswordForm from "@/components/auth/ForgotPasswordForm";
 import { type Role } from "@/Hooks/useSession";
+import { serverGetData } from "@/networking/server";
+import type { PublicSiteResp } from "@/networking/types";
 
 export const metadata: Metadata = {
   title: "Forgotten password",
@@ -20,5 +23,6 @@ export default async function ForgotPasswordPage({
   // `as` only decides which side panel and which sign-in link to show. It is
   // not trusted for anything — the reset itself is resolved from the code.
   const role = (ROLES.has(as ?? "") ? as : "teacher") as Role;
-  return <ForgotPasswordForm role={role} />;
+  const site = await serverGetData<PublicSiteResp>("/v1/public/site/", { revalidate: 300 });
+  return <ForgotPasswordForm role={role} site={authSiteFrom(site)} />;
 }

@@ -1,12 +1,11 @@
 "use client";
 
-import { XMarkIcon } from "@heroicons/react/24/outline";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useTransition } from "react";
+import { BellIcon, CheckIcon } from "@heroicons/react/24/outline";
+import Link from "next/link";
+import { useCallback, useEffect, useRef } from "react";
 
-import Column from "@/components/common/Column";
-import Row from "@/components/common/Row";
-import { cn } from "@/lib/cn";
+import { useBoard } from "@/components/site/BoardContext";
+import { LEVEL, shortPost } from "@/components/site/levels";
 import type { VacancyFacets } from "@/networking/types";
 
 /**
@@ -15,182 +14,253 @@ import type { VacancyFacets } from "@/networking/types";
  * State lives in the URL rather than in this component, which buys three things a
  * `useState` version cannot: a filtered board is a shareable link (and most
  * teachers arrive from a WhatsApp link), the Back button works, and the results
- * are server-rendered so Google indexes them.
+ * are server-rendered so Google indexes them. The page passes the current query
+ * down as `params` — this never reads `useSearchParams()`, so the panel is in
+ * the served HTML.
  *
- * `router.replace` + `useTransition` is what keeps it feeling instant — Next does
- * a soft navigation, re-rendering only the server part while this panel stays
- * mounted, and `isPending` dims the results instead of blanking them. `replace`
- * rather than `push` so ten filter clicks do not leave ten history entries
- * between the teacher and the page they came from.
+ * Each group holds one value (the API filters on one city, one post…), so a
+ * row is a toggle: choosing another replaces it, choosing it again clears it.
+ *
+ * On a desktop it is a sticky card beside the results. Under 961px the same
+ * element is a bottom sheet — a modal dialog while it is open, with Escape,
+ * a scrim, scroll lock and focus moved into it.
  */
-export default function JobFilters({ facets }: { facets: VacancyFacets | null }) {
-  const router = useRouter();
-  const search = useSearchParams();
-  const [pending, startTransition] = useTransition();
-  // useSearchParams can be null — a copy, so every read below is non-null and a
-  // missing query string simply means "no filters applied".
-  const params = useMemo(() => new URLSearchParams(search?.toString() ?? ""), [search]);
+const FILTER_KEYS = ["city", "post", "board", "experience", "qualification", "q", "subject", "salary_min"];
+
+export default function JobFilters({
+  facets, params, count,
+}: {
+  facets: VacancyFacets | null;
+  params: Record<string, string>;
+  count: number;
+}) {
+  const { go, sheetOpen, setSheetOpen } = useBoard();
+  const panel = useRef<HTMLElement | null>(null);
 
   const set = useCallback(
     (key: string, value: string) => {
-      const next = new URLSearchParams(params.toString());
+      const next = new URLSearchParams(params);
       if (value) next.set(key, value);
       else next.delete(key);
       // Any filter change invalidates the page number — staying on page 3 of a
       // narrower result set shows an empty board, which reads as "no vacancies".
       next.delete("page");
-      startTransition(() => router.replace(`/jobs${next.toString() ? `?${next}` : ""}`, { scroll: false }));
+      go(next);
     },
-    [params, router],
+    [params, go],
   );
 
-  const active = ["city", "post", "institution_type", "board", "experience", "q", "subject"].filter(
-    (key) => params.get(key),
-  );
+  const clearAll = useCallback(() => {
+    const next = new URLSearchParams(params);
+    for (const key of FILTER_KEYS) next.delete(key);
+    next.delete("page");
+    go(next);
+  }, [params, go]);
+
+  // The sheet behaves as a dialog only while it is open on a phone.
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const returnTo = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const wide = window.matchMedia("(min-width: 961px)");
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setSheetOpen(false);
+    }
+    function onWide() {
+      if (wide.matches) setSheetOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    wide.addEventListener("change", onWide);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      wide.removeEventListener("change", onWide);
+      document.body.style.overflow = previous;
+      returnTo?.focus?.();
+    };
+  }, [sheetOpen, setSheetOpen]);
 
   if (!facets) return null;
 
+  const active = FILTER_KEYS.filter((key) => params[key]).length;
+  const tally = (value: string) => facets.post.find((entry) => entry.value === value)?.count ?? 0;
+  const cities = facets.city.some((entry) => entry.value === params.city) || !params.city
+    ? facets.city
+    : [...facets.city, { value: params.city, count: 0 }];
+  const boards = facets.taxonomy.boards.filter(
+    (board) => params.board === board.value || (facets.board.find((entry) => entry.value === board.value)?.count ?? 0) > 0,
+  );
+
   return (
-    <Column className={cn("gap-5", pending && "opacity-70")}>
-      {active.length ? (
-        <Row className="flex-wrap items-center gap-2">
-          {active.map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => set(key, "")}
-              className="chip chip-accent inline-flex items-center hover:opacity-80"
-            >
-              {params.get(key)}
-              <XMarkIcon aria-hidden className="h-3.5 w-3.5" />
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() =>
-              startTransition(() => router.replace("/jobs", { scroll: false }))
-            }
-            className="text-xs font-semibold text-ink-3 underline hover:text-ink-1"
-          >
+    <>
+      {sheetOpen ? (
+        <button type="button" aria-label="Close filters" tabIndex={-1} className="s-scrim" onClick={() => setSheetOpen(false)} />
+      ) : null}
+      <aside
+        id="board-filters"
+        ref={panel}
+        className="s-filters"
+        data-open={sheetOpen ? "true" : "false"}
+        aria-label="Filters"
+        tabIndex={-1}
+        {...(sheetOpen ? { role: "dialog", "aria-modal": true } : {})}
+      >
+        <div className="s-filters-h">
+          <h2 className="s-display">Filters</h2>
+          <button type="button" className="s-linkbtn" disabled={!active} onClick={clearAll}>
             Clear all
           </button>
-        </Row>
-      ) : null}
+        </div>
 
-      <Group label="City">
-        <Select
-          value={params.get("city") ?? ""}
-          onChange={(value) => set("city", value)}
-          placeholder="Any city"
-          options={facets.city.map((entry) => ({
-            value: entry.value,
-            label: `${entry.value} (${entry.count})`,
-          }))}
-        />
-      </Group>
-
-      <Group label="Post">
-        <Column className="gap-1">
+        <Group label="Post">
           {facets.taxonomy.posts.map((post) => {
-            const tally = facets.post.find((entry) => entry.value === post.value)?.count ?? 0;
-            const selected = params.get("post") === post.value;
+            const n = tally(post.value);
+            const selected = params.post === post.value;
             return (
-              <button
+              <Check
                 key={post.value}
-                type="button"
+                label={LEVEL[post.value]?.name ?? shortPost(post.label)}
+                sub={LEVEL[post.value]?.grades}
+                count={n}
+                selected={selected}
                 onClick={() => set("post", selected ? "" : post.value)}
-                className={cn(
-                  "flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
-                  selected ? "bg-accent-soft font-semibold text-accent" : "text-ink-2 hover:bg-surface-2",
-                  !tally && !selected && "opacity-45",
-                )}
-              >
-                <span className="truncate">{post.label}</span>
-                <span className="shrink-0 pl-2 text-xs text-ink-3">{tally || "—"}</span>
-              </button>
+              />
             );
           })}
-        </Column>
-      </Group>
+        </Group>
 
-      <Group label="Institution">
-        <Select
-          value={params.get("institution_type") ?? ""}
-          onChange={(value) => set("institution_type", value)}
-          placeholder="Any institution"
-          options={facets.taxonomy.institutions.map((entry) => ({
-            value: entry.value,
-            label: entry.label,
-          }))}
-        />
-      </Group>
+        {cities.length ? (
+          <Group label="City">
+            {cities.map((city) => {
+              const selected = params.city === city.value;
+              return (
+                <Check
+                  key={city.value}
+                  label={city.value}
+                  count={city.count}
+                  selected={selected}
+                  onClick={() => set("city", selected ? "" : city.value)}
+                />
+              );
+            })}
+          </Group>
+        ) : null}
 
-      <Group label="Board">
-        <Select
-          value={params.get("board") ?? ""}
-          onChange={(value) => set("board", value)}
-          placeholder="Any board"
-          options={facets.taxonomy.boards.map((entry) => ({ value: entry.value, label: entry.label }))}
-        />
-      </Group>
+        {boards.length ? (
+          <Group label="Board">
+            <div className="s-pills">
+              {boards.map((board) => {
+                const selected = params.board === board.value;
+                return (
+                  <button
+                    key={board.value}
+                    type="button"
+                    className="s-ptog"
+                    aria-pressed={selected}
+                    onClick={() => set("board", selected ? "" : board.value)}
+                  >
+                    {board.label}
+                  </button>
+                );
+              })}
+            </div>
+          </Group>
+        ) : null}
 
-      <Group label="Experience">
-        <Select
-          value={params.get("experience") ?? ""}
-          onChange={(value) => set("experience", value)}
-          placeholder="Any experience"
-          options={facets.taxonomy.experience.map((entry) => ({
-            value: entry.value,
-            label: entry.label,
-          }))}
-        />
-      </Group>
+        <Group label="Experience">
+          <div className="s-pills">
+            <button type="button" className="s-ptog" aria-pressed={!params.experience} onClick={() => set("experience", "")}>
+              Any
+            </button>
+            {facets.taxonomy.experience.map((band) => {
+              const selected = params.experience === band.value;
+              return (
+                <button
+                  key={band.value}
+                  type="button"
+                  className="s-ptog"
+                  aria-pressed={selected}
+                  onClick={() => set("experience", selected ? "" : band.value)}
+                >
+                  {band.label}
+                </button>
+              );
+            })}
+          </div>
+        </Group>
 
-      <Group label="Qualification">
-        <Select
-          value={params.get("qualification") ?? ""}
-          onChange={(value) => set("qualification", value)}
-          placeholder="Any qualification"
-          options={facets.taxonomy.qualifications.map((entry) => ({
-            value: entry.value,
-            label: entry.label,
-          }))}
-        />
-      </Group>
-    </Column>
+        <Group label="Qualification">
+          <select
+            value={params.qualification ?? ""}
+            onChange={(event) => set("qualification", event.target.value)}
+            aria-label="Any qualification"
+            className="field mb-3"
+          >
+            <option value="">Any qualification</option>
+            {facets.taxonomy.qualifications.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </Group>
+
+        <div className="s-alert-card">
+          <b>
+            <BellIcon aria-hidden className="h-4 w-4" />
+            Get these in the app
+          </b>
+          <p>We notify you the moment a vacancy matching your qualification is posted.</p>
+          <Link href="/register?as=teacher" className="btn btn-deep btn-sm mt-3 w-full">
+            Turn on alerts
+          </Link>
+        </div>
+
+        <div className="s-sheet-foot">
+          <button type="button" className="btn btn-accent" onClick={() => setSheetOpen(false)}>
+            <span>
+              Show <span className="tabular-nums">{count}</span> {count === 1 ? "vacancy" : "vacancies"}
+            </span>
+          </button>
+        </div>
+      </aside>
+    </>
   );
 }
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <Column className="gap-2">
-      <span className="text-xs font-bold uppercase tracking-wide text-ink-3">{label}</span>
+    <div className="s-fgroup" role="group" aria-label={label}>
+      <h3 aria-hidden>{label}</h3>
       {children}
-    </Column>
+    </div>
   );
 }
 
-function Select({
-  value, onChange, placeholder, options,
+function Check({
+  label, sub, count, selected, onClick,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  options: { value: string; label: string }[];
+  label: string;
+  sub?: string;
+  count: number;
+  selected: boolean;
+  onClick: () => void;
 }) {
   return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={placeholder}
-      className="field"
+    <button
+      type="button"
+      className="s-check"
+      aria-pressed={selected}
+      data-empty={!count && !selected ? "true" : undefined}
+      onClick={onClick}
     >
-      <option value="">{placeholder}</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+      <span aria-hidden className="s-check-box"><CheckIcon /></span>
+      <span className="s-check-lbl">
+        {label}
+        {sub ? <small>{sub}</small> : null}
+      </span>
+      <span className="s-check-c">{count || "—"}</span>
+    </button>
   );
 }

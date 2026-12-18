@@ -1,75 +1,84 @@
 "use client";
 
-import { PlusIcon } from "@heroicons/react/24/outline";
+import { BriefcaseIcon, EyeIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "react-toastify";
 
-import Column from "@/components/common/Column";
+import EmptyState from "@/components/common/EmptyState";
 import Pager from "@/components/common/Pager";
-import Row from "@/components/common/Row";
+import Segmented from "@/components/common/Segmented";
+import { shortPost } from "@/components/connect/TeacherResultCard";
+import PageHeader from "@/components/workspace/PageHeader";
 import QueryState from "@/components/workspace/QueryState";
 import { cn } from "@/lib/cn";
 import ApiController from "@/networking";
 import { queryClient } from "@/queryClient";
 import type { VacancyPanel } from "@/networking/types";
 
-const TABS = [
-  { value: "", label: "All" },
+type Tab = "all" | "open" | "draft" | "filled" | "closed";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "all", label: "All" },
   { value: "open", label: "Live" },
   { value: "draft", label: "Drafts" },
   { value: "filled", label: "Filled" },
   { value: "closed", label: "Closed" },
 ];
 
+const EMPTY_HINT = "A post goes on the board and into the app, and matching teachers get a notification.";
+
 export default function SchoolVacancies() {
-  const [status, setStatus] = useState("");
+  const [tab, setTab] = useState<Tab>("all");
   const [page, setPage] = useState(1);
+  const status = tab === "all" ? "" : tab;
 
   const vacancies = useQuery({
     queryKey: ["school", "vacancies", { status, page }],
     queryFn: () => ApiController.getSchoolVacancies({ ...(status ? { status } : {}), page }),
   });
 
+  const rows = vacancies.data?.results ?? [];
+
   return (
     <>
-      <Row className="flex-wrap items-center justify-between gap-3">
-        <Row className="flex-wrap gap-1.5 rounded-xl bg-surface-2 p-1">
-          {TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => { setStatus(tab.value); setPage(1); }}
-              className={cn(
-                "rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors",
-                status === tab.value ? "bg-surface text-ink-1 shadow-[var(--shadow-card)]" : "text-ink-3",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </Row>
-        <Link href="/school/vacancies/new" className="btn btn-accent">
-          <PlusIcon aria-hidden className="h-4 w-4" />
-          Post a vacancy
-        </Link>
-      </Row>
+      <PageHeader
+        title="Our vacancies"
+        sub={EMPTY_HINT}
+        actions={
+          <Link href="/school/vacancies/new" className="btn btn-accent">
+            <PlusIcon aria-hidden className="h-4 w-4" />
+            Post a vacancy
+          </Link>
+        }
+      />
 
-      <QueryState
-        isLoading={vacancies.isLoading}
-        error={vacancies.error}
-        isEmpty={(vacancies.data?.results ?? []).length === 0}
-        emptyTitle={status ? "Nothing here" : "You have not posted a vacancy yet"}
-        emptyHint="A post goes on the board and into the app, and matching teachers get a notification."
-        action={<Link href="/school/vacancies/new" className="btn btn-accent">Post a vacancy</Link>}
-      >
-        <Column className="gap-3">
-          {(vacancies.data?.results ?? []).map((vacancy) => (
-            <VacancyRow key={vacancy.id} vacancy={vacancy} />
-          ))}
-          <Pager page={page} count={vacancies.data?.count ?? 0} onChange={setPage} />
-        </Column>
+      <Segmented<Tab>
+        label="Status"
+        options={TABS}
+        value={tab}
+        onChange={(value) => { setTab(value); setPage(1); }}
+        className="self-start"
+      />
+
+      <QueryState isLoading={vacancies.isLoading} error={vacancies.error}>
+        {rows.length ? (
+          <div className="grid gap-4">
+            {rows.map((vacancy) => (
+              <VacancyRow key={vacancy.id} vacancy={vacancy} />
+            ))}
+            <Pager page={page} count={vacancies.data?.count ?? 0} onChange={setPage} />
+          </div>
+        ) : (
+          <EmptyState
+            icon={BriefcaseIcon}
+            title={status ? "Nothing here" : "You have not posted a vacancy yet"}
+            hint={EMPTY_HINT}
+          >
+            <Link href="/school/vacancies/new" className="btn btn-accent">Post a vacancy</Link>
+          </EmptyState>
+        )}
       </QueryState>
     </>
   );
@@ -88,38 +97,42 @@ function VacancyRow({ vacancy }: { vacancy: VacancyPanel }) {
   });
 
   const live = Boolean(vacancy.published_at) && ["live", "shortlisting"].includes(vacancy.status);
+  const fresh = vacancy.new_applications ?? 0;
 
   return (
-    <Column className="card gap-3 p-4 sm:p-5">
-      <Row className="flex-wrap items-start justify-between gap-3">
-        <Column className="min-w-0 gap-0.5">
-          <Row className="flex-wrap items-center gap-2">
-            <span className="font-display text-base font-bold text-ink-1">{vacancy.title}</span>
-            <span className={cn("chip", live ? "chip-ok" : vacancy.status === "draft" ? "chip-warn" : undefined)}>
+    <section className="card grid gap-3.5 p-5">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-[21px] font-semibold leading-tight text-ink-1">{vacancy.title}</h2>
+            <span
+              className={cn(
+                "chip chip-dot",
+                live ? "chip-ok" : vacancy.status === "draft" || vacancy.status === "pending_review" ? "chip-warn" : undefined,
+              )}
+            >
               {live ? "Live" : vacancy.status_label}
             </span>
-          </Row>
-          <span className="text-sm text-ink-2">
-            {vacancy.post_label} · {vacancy.city}
-            {vacancy.qualification ? ` · ${vacancy.qualification}` : ""}
-          </span>
-          <span className="text-sm font-semibold text-accent">{vacancy.salary}</span>
-        </Column>
-        <Column className="items-end gap-0.5">
-          <span className="font-display text-xl font-extrabold text-ink-1">
+            {vacancy.is_urgent ? <span className="chip chip-bad">Urgent</span> : null}
+          </div>
+          <p className="mt-1 text-sm text-ink-3">
+            {[shortPost(vacancy.post_label), vacancy.city, vacancy.qualification].filter(Boolean).join(" · ")}
+          </p>
+          <p className="mt-1.5 font-bold text-ink-1 tabular-nums">{vacancy.salary}</p>
+        </div>
+        <div className="text-right">
+          <p className="font-display text-[38px] font-semibold leading-none text-ink-1 tabular-nums">
             {vacancy.applications_count}
-          </span>
-          <span className="text-xs text-ink-3">
+          </p>
+          <p className="text-xs font-semibold text-ink-3">
             {vacancy.applications_count === 1 ? "applicant" : "applicants"}
-          </span>
-        </Column>
-      </Row>
+          </p>
+          {fresh ? <span className="chip chip-accent mt-1.5 tabular-nums">{fresh} new</span> : null}
+        </div>
+      </div>
 
-      <Row className="flex-wrap items-center gap-2 border-t border-line pt-3">
-        <Link
-          href={`/school/applicants?vacancy=${vacancy.id}`}
-          className="btn btn-outline text-sm"
-        >
+      <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line pt-3.5">
+        <Link href={`/school/applicants?vacancy=${vacancy.id}`} className="btn btn-deep btn-sm">
           See applicants
         </Link>
         {live ? (
@@ -128,7 +141,7 @@ function VacancyRow({ vacancy }: { vacancy: VacancyPanel }) {
               type="button"
               onClick={() => act.mutate("unpublish")}
               disabled={act.isPending}
-              className="btn btn-ghost text-sm"
+              className="btn btn-outline btn-sm"
             >
               Take off the board
             </button>
@@ -136,7 +149,7 @@ function VacancyRow({ vacancy }: { vacancy: VacancyPanel }) {
               type="button"
               onClick={() => act.mutate("fill")}
               disabled={act.isPending}
-              className="btn btn-ghost text-sm"
+              className="btn btn-outline btn-sm"
             >
               Mark as filled
             </button>
@@ -146,12 +159,16 @@ function VacancyRow({ vacancy }: { vacancy: VacancyPanel }) {
             type="button"
             onClick={() => act.mutate("publish")}
             disabled={act.isPending}
-            className="btn btn-accent text-sm"
+            className="btn btn-accent btn-sm"
           >
             {act.isPending ? "Publishing…" : "Publish"}
           </button>
         ) : null}
-      </Row>
-    </Column>
+        <span className="ml-auto inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-3 tabular-nums">
+          <EyeIcon aria-hidden className="h-3.5 w-3.5" />
+          {vacancy.view_count} {vacancy.view_count === 1 ? "view" : "views"}
+        </span>
+      </div>
+    </section>
   );
 }
